@@ -18,6 +18,8 @@
 @inject QMSFlowDoc.Infrastructure.Persistence.QmsDbContext DbContext
 @inject QMSFlowDoc.Application.Services.Quality.IQualityService QualityService
 @inject ILogger<EQA> Logger
+@using QMSFlowDoc.Web.Services
+@inject EqaPdfExportService EqaReports
 
 
 <PageTitle>Evaluación Externa de la Calidad (EQA) — QMSFlowDoc</PageTitle>
@@ -44,6 +46,9 @@
                 <p class="text-muted mb-0">Control interlaboratorios y aseguramiento de la validez de los resultados clínicos (ISO 15189:2022 §7.3.7.3).</p>
             </div>
             <div class="d-flex gap-2">
+                <a class="btn btn-outline-primary" href="/eqa/indicators">I-05: recepción y cobertura</a>
+                <a class="btn btn-outline-primary" href="/eqa/coverage">Evaluar cobertura por método</a>
+                <a class="btn btn-outline-primary" href="/eqa/round-reviews">Participación y evaluabilidad</a>
                 <button class="btn btn-outline-secondary rounded-pill px-3" @onclick="() => LoadData()">
                     <i class="bi bi-arrow-clockwise me-1"></i>Actualizar
                 </button>
@@ -56,6 +61,35 @@
             </div>
         </div>
 
+        @if (canPrint)
+        {
+            <details class="card border-0 shadow-sm rounded-4 p-3 mb-3">
+                <summary class="fw-semibold text-primary">Exportar registros EQA en PDF</summary>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-4"><label class="form-label">Modelo de informe</label><select class="form-select" @bind="pdfKind" @bind:after="PdfKindChanged">@foreach (var kind in Enum.GetValues<EqaPdfKind>()) { <option value="@kind">@EqaPdfExportService.Title(kind)</option> }</select></div>
+                    <div class="col-md-4 d-flex align-items-end"><label class="form-check-label"><input type="checkbox" class="form-check-input me-2" disabled="@pdfBusy" @bind="pdfArchived" @bind:after="ReloadPdfChoices" />Incluir papelera y padres archivados</label></div>
+                    @if (pdfKind == EqaPdfKind.ROUNDS)
+                    {
+                        <div class="col-md-4"><label class="form-label">Año guardado (vacío: todos)</label><InputNumber class="form-control" @bind-Value="pdfYear" /></div>
+                    }
+                    @if (pdfKind != EqaPdfKind.CATALOG)
+                    {
+                        <div class="col-md-6"><label class="form-label">Programa</label><select class="form-select" @bind="pdfProgram" @bind:after="PdfProgramChanged"><option value="">@(pdfKind == EqaPdfKind.ROUNDS ? "Todos los programas" : "Seleccione programa")</option>@foreach (var choice in pdfChoices.Programs) { <option value="@choice.Id">@choice.Label</option> }</select></div>
+                    }
+                    @if (pdfKind is EqaPdfKind.ROUND or EqaPdfKind.SAMPLE or EqaPdfKind.DEVIATION)
+                    {
+                        <div class="col-md-6"><label class="form-label">Ronda del programa</label><select class="form-select" @bind="pdfRound" @bind:after="PdfRecordReset"><option value="">Seleccione ronda</option>@foreach (var choice in pdfChoices.Rounds.Where(r => r.ParentId == pdfProgram)) { <option value="@choice.Id">@choice.Label</option> }</select></div>
+                    }
+                    @if (pdfKind is EqaPdfKind.ENROLLMENT or EqaPdfKind.MAPPING or EqaPdfKind.SAMPLE or EqaPdfKind.DEVIATION)
+                    {
+                        <div class="col-md-6"><label class="form-label">Registro individual</label><select class="form-select" @bind="pdfRecord"><option value="">Seleccione registro</option>@foreach (var choice in PdfRecordChoices) { <option value="@choice.Id">@choice.Label</option> }</select></div>
+                    }
+                    <div class="col-12 d-flex gap-2 flex-wrap"><button class="btn btn-outline-primary" disabled="@pdfBusy" @onclick="DownloadSelectedPdf">Descargar PDF</button><button class="btn btn-outline-secondary" disabled="@pdfBusy" @onclick="ReloadPdfChoices">Actualizar selección</button></div>
+                    <div class="col-12 small text-muted">Copia nueva de los datos guardados, no cambios sin guardar. No modifica cierres/evaluaciones ni incorpora anexos, FCS o credenciales. La papelera solo afecta a estos informes, no a las tablas de gestión.</div>
+                </div>
+            </details>
+        }
+        @if (!string.IsNullOrWhiteSpace(pdfMessage)) { <div role="status" class="alert @(pdfError ? "alert-danger" : "alert-info")">@pdfMessage</div> }
         <!-- Navigation Tabs -->
         <div class="card border-0 shadow-sm rounded-4 mb-4">
             <div class="card-header bg-white border-0 pt-3 pb-0 px-4">
@@ -268,6 +302,7 @@
                                                 </span>
                                             </td>
                                             <td class="text-end">
+                                                @if (canPrint) { <button class="btn btn-outline-dark btn-sm rounded-pill me-1" disabled="@pdfBusy" @onclick="() => DownloadPdf(new(EqaPdfKind.PROGRAM, prog.Id, IncludeDeleted: pdfArchived))">Ficha PDF</button> }
                                                 @if (canEdit)
                                                 {
                                                     <button class="btn btn-outline-primary btn-sm rounded-pill me-1" @onclick="() => EditProgram(prog)" title="Editar Programa">
@@ -531,6 +566,7 @@
                             <div>
                                 <span class="badge bg-secondary rounded-pill mb-2">@prog?.Name</span>
                                 <h4 class="fw-bold text-dark mb-1">Ronda: @selectedRound.ExternalCode</h4>
+                                @if (canPrint) { <button class="btn btn-outline-dark btn-sm my-2" disabled="@pdfBusy" @onclick="() => DownloadPdf(new(EqaPdfKind.ROUND, selectedRound.ProgramId, selectedRound.Id, IncludeDeleted: pdfArchived))">Expediente de ronda PDF</button> }
                                 <p class="text-muted small mb-0">Estado de la Ronda: <strong>@selectedRound.Status</strong> | Tipo: <strong>@selectedRound.RoundType</strong></p>
                             </div>
                             <div class="d-flex gap-2">
@@ -1238,6 +1274,53 @@
 </style>
 
 @code {
+    private EqaPdfKind pdfKind = EqaPdfKind.CATALOG;
+    private bool pdfArchived, pdfBusy, pdfError;
+    private int? pdfYear = 2026;
+    private Guid? pdfProgram, pdfRound, pdfRecord;
+    private string? pdfMessage;
+    private EqaPdfChoices pdfChoices = new([],[],[],[],[],[]);
+    private IEnumerable<EqaPdfChoice> PdfRecordChoices => pdfKind switch
+    {
+        EqaPdfKind.ENROLLMENT => pdfChoices.Enrollments.Where(c => c.ParentId == pdfProgram),
+        EqaPdfKind.MAPPING => pdfChoices.Mappings.Where(c => c.ParentId == pdfProgram),
+        EqaPdfKind.SAMPLE => pdfChoices.Samples.Where(c => c.ParentId == pdfRound),
+        EqaPdfKind.DEVIATION => pdfChoices.Deviations.Where(c => c.ParentId == pdfRound),
+        _ => []
+    };
+    private void PdfKindChanged() { pdfRound = pdfRecord = null; if (pdfKind == EqaPdfKind.CATALOG) pdfProgram = null; }
+    private void PdfProgramChanged() { pdfRound = pdfRecord = null; }
+    private void PdfRecordReset() { pdfRecord = null; }
+    private Task DownloadSelectedPdf() => DownloadPdf(new(pdfKind, pdfKind == EqaPdfKind.CATALOG ? null : pdfProgram, pdfKind is EqaPdfKind.ROUND or EqaPdfKind.SAMPLE or EqaPdfKind.DEVIATION ? pdfRound : null, pdfKind is EqaPdfKind.ENROLLMENT or EqaPdfKind.MAPPING or EqaPdfKind.SAMPLE or EqaPdfKind.DEVIATION ? pdfRecord : null, pdfKind == EqaPdfKind.ROUNDS ? pdfYear : null, pdfArchived));
+    private async Task ReloadPdfChoices()
+    {
+        if (pdfBusy || !canPrint || AuthStateTask is null) return;
+        pdfBusy = true; pdfError = false; pdfMessage = null; pdfProgram = pdfRound = pdfRecord = null; pdfChoices = new([],[],[],[],[],[]);
+        try { pdfChoices = await EqaReports.GetChoicesAsync((await AuthStateTask).User,pdfArchived); }
+        catch (Exception ex) { PdfFailure(ex); }
+        finally { pdfBusy = false; }
+    }
+    private async Task DownloadPdf(EqaPdfRequest request)
+    {
+        if (pdfBusy || AuthStateTask is null) return;
+        pdfBusy = true; pdfError = false; pdfMessage = null;
+        try
+        {
+            var result = await EqaReports.ExportAsync((await AuthStateTask).User,request);
+            await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
+            pdfMessage = "PDF EQA preparado para descarga, sin modificar registros, evaluaciones o cierres.";
+        }
+        catch (Exception ex) { PdfFailure(ex); }
+        finally { pdfBusy = false; }
+    }
+    private void PdfFailure(Exception ex)
+    {
+        pdfError = true;
+        if (ex is QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException) { pdfMessage = ex.Message; return; }
+        if (ex is UnauthorizedAccessException) { pdfChoices = new([],[],[],[],[],[]); pdfMessage = "No dispone de lectura e impresión vigentes de EQA o la cuenta no está disponible."; return; }
+        var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex,"Incidencia {Incident} al consultar/exportar EQA PDF",incident);
+        pdfMessage = $"No se pudo preparar la consulta o el PDF. Incidencia: {incident}.";
+    }
     private bool isAuthorized = false;
     private string activeTab = "dashboard";
     private int selectedYear = 2026;
@@ -1397,6 +1480,7 @@
 
         await LoadYearEnrollments();
         GenerateAlerts();
+        await ReloadPdfChoices();
     }
 
     private async Task LoadYearEnrollments()

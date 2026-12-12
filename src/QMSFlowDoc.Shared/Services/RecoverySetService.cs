@@ -35,7 +35,8 @@ public static class RecoverySetService
         string documentRepositoryPath,
         string recoveryRootPath,
         byte[]? integrityKey = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<string>? protectBeforePublish = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceConnectionString);
         EnsureExistingDirectory(documentRepositoryPath, nameof(documentRepositoryPath));
@@ -86,6 +87,7 @@ public static class RecoverySetService
                 throw new InvalidOperationException($"El conjunto de recuperación creado no supera la verificación: {verification.Error}");
             }
 
+            protectBeforePublish?.Invoke(stagingPath);
             Directory.Move(stagingPath, finalPath);
             return finalPath;
         }
@@ -106,7 +108,10 @@ public static class RecoverySetService
                 return Invalid("El conjunto de recuperación no está marcado como correcto.", manifest);
             }
 
-            if (string.Equals(manifest.IntegrityAlgorithm, "HMAC-SHA-256", StringComparison.OrdinalIgnoreCase))
+            var signed = string.Equals(manifest.IntegrityAlgorithm, "HMAC-SHA-256", StringComparison.OrdinalIgnoreCase);
+            if (integrityKey is not null && !signed)
+                return Invalid("Se esperaba un manifiesto autenticado con HMAC-SHA-256.", manifest);
+            if (signed)
             {
                 if (integrityKey is null || string.IsNullOrWhiteSpace(manifest.IntegrityHmac) ||
                     !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(manifest.IntegrityHmac), Convert.FromHexString(ComputeManifestHmac(manifest, integrityKey))))

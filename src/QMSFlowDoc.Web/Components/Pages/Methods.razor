@@ -12,12 +12,17 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IPermissionService PermissionService
 @inject NavigationManager Navigation
+@using QMSFlowDoc.Web.Services
+@inject MethodPdfExportService MethodReports
+@inject IJSRuntime JS
+@inject ILogger<Methods> Logger
 
 <PageTitle>Métodos y validación - QMSFlowDoc</PageTitle>
 
 <div class="container py-4">
     <h2 class="fw-bold">Métodos, validación e incertidumbre</h2>
     <p class="text-muted">Registros ISO 15189 de verificación, validación de métodos e incertidumbre de medida.</p>
+    <a class="btn btn-outline-primary mb-3" href="/methods/portfolio">Cartera: revisión anual y control de cambios</a>
 
     @if (!string.IsNullOrWhiteSpace(message))
     {
@@ -34,6 +39,10 @@
             <strong>Ciclo de vida:</strong> los métodos en borrador se pueden editar; los métodos activos se sustituyen mediante una nueva versión;
             los métodos ya utilizados se pasan a obsoletos. La eliminación queda reservada al administrador y sólo se permite para borradores sin registros asociados.
         </div>
+        @if (canPrint)
+        {
+            <button class="btn btn-outline-primary mb-3" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.LIST))">PDF del listado de métodos</button>
+        }
 
         <div class="row g-4">
             <div class="col-lg-4">
@@ -126,6 +135,7 @@
                                     <td>@uncertainties.Count(u => u.MethodId == item.Id)</td>
                                     <td class="text-nowrap">
                                         <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => OpenMethodDetail(item.Id)">Ver ficha</button>
+                                        @if (canPrint) { <button class="btn btn-sm btn-outline-dark me-1" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.DOSSIER, item.Id))">Expediente PDF</button> }
                                         @if (CanManageDraft(item))
                                         {
                                             <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => BeginEdit(item)">Editar</button>
@@ -272,6 +282,27 @@
 </div>
 
 @code {
+    private bool canPrint, pdfBusy;
+    private async Task DownloadMethodPdf(MethodPdfRequest request)
+    {
+        if (pdfBusy) return;
+        pdfBusy = true;
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var result = await MethodReports.ExportAsync(state.User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            SetMessage("PDF de consulta generado, sin cambiar datos, estudios o aprobaciones.", "alert-info");
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { SetMessage(ex.Message, "alert-warning"); }
+        catch (UnauthorizedAccessException) { SetMessage("No dispone de lectura e impresión vigentes o la cuenta no está disponible.", "alert-danger"); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Incidencia {Incident} al exportar Métodos PDF", incident);
+            SetMessage($"No se ha podido generar o descargar el PDF. Incidencia: {incident}.", "alert-danger");
+        }
+        finally { pdfBusy = false; }
+    }
     private List<Method> methods = new();
     private List<MethodVersion> versions = new();
     private List<MeasurementUncertainty> uncertainties = new();
@@ -303,6 +334,7 @@
         var isAdmin = currentUser.IsInRole("Administrador");
         var isTechnician = currentUser.IsInRole("Técnico");
         canRead = permissions.CanRead;
+        canPrint = permissions.CanPrint;
         canCreate = permissions.CanCreate && (isAdmin || !isTechnician);
         canEdit = permissions.CanEdit && (isAdmin || !isTechnician);
         canDelete = isAdmin && permissions.CanDelete;
@@ -478,6 +510,7 @@
             || await DbContext.MethodValidations.AnyAsync(v => versionIds.Contains(v.MethodVersionId))
             || await DbContext.MethodAuthorizations.AnyAsync(a => a.MethodId == item.Id)
             || await DbContext.MethodReagents.AnyAsync(r => r.MethodId == item.Id)
+            || await DbContext.PortfolioRecords.AnyAsync(r => r.PayloadJson.Contains(item.Id.ToString()))
             || methodVersions.Any(v => v.Status != "DRAFT" || !string.Equals(v.Version, "1.0", StringComparison.OrdinalIgnoreCase));
         if (hasDependencies)
         {

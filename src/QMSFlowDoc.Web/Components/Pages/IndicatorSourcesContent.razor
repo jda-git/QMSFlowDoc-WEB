@@ -1,0 +1,119 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Application.Services.Documents
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@inject IndicatorSourceContractService Sources
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<IndicatorSourcesContent> Logger
+
+<PageTitle>Fuentes externas de indicadores - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/improvement/indicator-concordance">Volver a concordancia de indicadores</a>
+    <h2 class="mt-3">Fuentes externas de indicadores</h2>
+    <p><a class="btn btn-outline-primary" href="/quality/manual-indicators">Registro manual con evidencia y firma</a></p>
+    <p><a class="btn btn-outline-primary" href="/quality/minilis-packages">MiniLIS · recepción técnica de paquetes desde-hasta</a></p>
+    <div class="alert alert-warning">@SourceContractCatalog.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    @if(view is{}v)
+    {
+        <p>Consulta actual @v.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Cada expediente mantiene sus propias revisiones; no es una extracción de datos asistenciales.</p>
+        <div class="table-responsive"><table class="table table-bordered align-middle"><thead><tr><th>Indicador</th><th>Última revisión</th><th>Situación documental actual</th></tr></thead><tbody>
+        @foreach(var c in v.Cards)
+        {
+            <tr><td>@c.Requirement.Code · @c.Requirement.Name</td><td>@(c.History.LastOrDefault()?.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss")??"Sin registrar")</td><td>@(c.DocumentaryCurrent?"Conciliación LOCAL declarada, no importación":string.Join("; ",c.Gaps))</td></tr>
+        }
+        </tbody></table></div>
+        <div class="d-flex flex-wrap gap-3 align-items-end my-3">
+            <label>Expediente<select class="form-select" @bind="selectedCode" @bind:after="ResetForm" disabled="@busy">@foreach(var r in SourceContractCatalog.Requirements){<option value="@r.Code">@r.Code · @r.Name</option>}</select></label>
+            <button class="btn btn-outline-primary" @onclick="()=>Work(Load)" disabled="@busy">Actualizar consulta</button>
+            @if(v.CanPrint){<button class="btn btn-outline-secondary" @onclick="Export" disabled="@busy">PDF expediente e historial</button>}
+        </div>
+        var card=v.Cards.Single(c=>c.Requirement.Code==selectedCode);
+        <div class="card mb-3"><div class="card-header">Guía técnica de la fuente · @card.Requirement.Code</div><div class="card-body"><pre style="white-space:pre-wrap">@IndicatorSourceContractService.RequirementText(card.Requirement)</pre><p>No repetir aquí fórmulas/metas como catálogo normativo: referenciar la edición y el procedimiento aplicables.</p></div></div>
+        @if(v.CanRecord)
+        {
+            <h3>Registrar definición o nueva revisión</h3>
+            <p>Se pueden reutilizar textos de la definición activa; los contrastes, la conclusión y la evidencia deben seleccionarse de nuevo. Si falta información, describa las brechas; no marque tareas no realizadas. No adjuntar ni pegar datos de pacientes.</p>
+            <fieldset class="border rounded p-3 mb-3" disabled="@busy">
+                @foreach(var field in SourceContractCatalog.Fields)
+                {
+                    <label class="d-block mb-3">@field.Label<textarea class="form-control" rows="2" maxlength="4000" value="@field.Read(form)" @oninput="e=>field.Write(form,e.Value?.ToString()??string.Empty)"></textarea></label>
+                }
+                <label class="d-block mb-3">Conclusión<select class="form-select" @bind="form.Conclusion"><option value="">Seleccione, sin aprobación automática</option>@foreach(var c in Enum.GetValues<SourceContractConclusion>()){<option value="@c">@SourceContractCatalog.Conclusion(c)</option>}</select></label>
+                <label class="d-block mb-3">Próxima revisión documental<input type="date" class="form-control" @bind="form.ReviewDue" /></label>
+                <div class="mb-3">
+                    <label class="d-block"><input type="checkbox" @bind="form.PopulationChecked" /> Población y canales/prestaciones contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.MappingChecked" /> Correspondencias/tipos/unidades contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.DeduplicationChecked" /> Unidad, duplicados y versiones contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.TimingChecked" /> Fechas/reloj/pendientes contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.ComponentsChecked" /> Componentes y reglas contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.PrivacyChecked" /> Minimización, acceso y custodia contrastados</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.SampleChecked" /> Ejemplo minimizado cotejado con fuente y evidencia</label>
+                </div>
+                <label class="d-block mb-3">Evidencia actual aprobada del Gestor Documental<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione documento y versión</option>@foreach(var d in v.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                <label class="d-block mb-3">Motivo de revisión o retirada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                <label class="d-block mb-3">Contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                <div class="d-flex flex-wrap gap-3"><button class="btn btn-primary" @onclick="()=>Record(SourceContractKind.DEFINITION_RECORDED)">Firmar revisión documental (sin activar importación)</button>
+                @if(v.CanWithdraw&&card.ActiveEntryId.HasValue){<button class="btn btn-outline-danger" @onclick="()=>Record(SourceContractKind.DEFINITION_WITHDRAWN)">Retirar definición activa (admin; conserva historia)</button>}</div>
+            </fieldset>
+        }
+        <h3>Historial conservado · @selectedCode</h3>
+        @if(card.History.Count==0){<p>Sin registros. No acredita ausencia de actividad ni cobertura de la fuente.</p>}
+        @foreach(var e in card.History.OrderByDescending(e=>e.Sequence))
+        {
+            var old=IndicatorSourceContractService.Form(e);
+            <details class="border rounded p-3 mb-3"><summary>Revisión @e.Sequence · @IndicatorSourceContractService.Kind(e.Kind) · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @e.RecordedByName</summary>
+            <p>ID @e.Id; anterior @e.PreviousEntryId; destino @e.TargetEntryId; modelo @e.TemplateVersion; motivo @e.Reason.</p>
+            @if(e.Kind==SourceContractKind.DEFINITION_RECORDED)
+            {
+                <p>@SourceContractCatalog.Conclusion(old.Conclusion); revisión prevista @old.ReviewDue?.ToString("dd/MM/yyyy"). Declaración FIJADA, no prueba de vigencia actual.</p>
+                <dl>@foreach(var field in SourceContractCatalog.Fields){<dt>@field.Label</dt><dd style="white-space:pre-wrap">@field.Read(old)</dd>}</dl>
+                <ul>@foreach(var check in SourceContractCatalog.Checks(old)){<li>@check.Label: @(check.Checked?"Declarado realizado":"NO / pendiente")</li>}</ul>
+            }
+            <pre style="white-space:pre-wrap">@IndicatorSourceContractService.EvidenceText(e)</pre></details>
+        }
+    }
+</div>
+
+@code {
+    private SourceContractView? view;
+    private SourceContractForm form=new();
+    private string selectedCode="I-01",reason="",password="";
+    private string? error,message;
+    private bool busy;
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Sources.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User);ResetForm();}
+    private void ResetForm()
+    {
+        var card=view?.Cards.Single(c=>c.Requirement.Code==selectedCode);
+        var active=card?.History.SingleOrDefault(e=>e.Id==card.ActiveEntryId);
+        form=active==null?new():JsonSerializer.Deserialize<SourceContractForm>(active.FormJson)!;
+        form.Conclusion=null;form.EvidenceVersionId=null;
+        form.PopulationChecked=form.MappingChecked=form.DeduplicationChecked=form.TimingChecked=form.ComponentsChecked=form.PrivacyChecked=form.SampleChecked=false;
+        password="";reason="";message=null;
+    }
+    private Task Record(SourceContractKind kind)=>Work(async()=>
+    {
+        if(view==null)return;var card=view.Cards.Single(c=>c.Requirement.Code==selectedCode);
+        try{await Sources.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,selectedCode,card.Token,view.Fingerprint,kind,form,password,reason);}finally{password="";}
+        await Load();message="Revisión/retirada conservada con su historia. No se ha activado importación ni calculado o aprobado un indicador.";
+    });
+    private Task Export()=>Work(async()=>
+    {
+        if(view==null)return;var pdf=await Sources.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,selectedCode,view.Fingerprint);
+        await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");
+    });
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=null;message=null;
+        try{await action();}
+        catch(DocumentWorkflowException ex){error=ex.Message;}
+        catch(DbUpdateConcurrencyException){error="Cambió el contrato, la evidencia o su vigencia: actualice y coteje antes de registrar/exportar.";}
+        catch(UnauthorizedAccessException){error="Sin permisos vigentes para esta operación; retirada solo admin.";}
+        catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Source contract {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}
+        finally{busy=false;}
+    }
+}

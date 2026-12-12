@@ -1,0 +1,124 @@
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+
+<h5 class="mt-4">Evidencias de la evaluación</h5>
+@if (!ReadOnly)
+{
+    <p>Seleccione un PDF aprobado del Gestor Documental. QMS guarda su versión exacta y comprueba su huella al confirmar. Use la referencia externa solo si el expediente se custodia en otro repositorio.</p>
+    @if (Options.Count > 0)
+    {
+        <label for="sq-evidence-search">Buscar PDF por código, título o versión</label>
+        <input id="sq-evidence-search" class="form-control mb-2" type="search" @bind="search" @bind:event="oninput" />
+    }
+    else
+    {
+        <p class="text-muted">No hay PDF elegibles disponibles con sus permisos actuales. Puede completar una referencia externa o registrar primero el PDF en el Gestor.</p>
+    }
+}
+@foreach (var slot in SupplierQualificationService.EvidenceSlots(Model))
+{
+    var prefix = "sq-evidence-" + slot.Key;
+    <div class="border rounded p-3 mb-2">
+        <h6>@slot.Label</h6>
+        @if (ReadOnly)
+        {
+            if (slot.Pdf is { } pinned && pinned.VersionId != Guid.Empty)
+            {
+                <p class="mb-1">@pinned.Code · @pinned.Title · v@(pinned.Version)</p>
+                @if (!string.IsNullOrWhiteSpace(pinned.LocationInPdf)) { <p class="mb-1">@pinned.LocationInPdf</p> }
+                <a href="@($"/api/supplier-assessments/{AssessmentId}/evidence/{slot.Key}")" target="_blank" rel="noopener">Abrir versión vinculada del PDF</a>
+            }
+            else if (HasExternal(slot.External))
+            {
+                <p class="mb-1">Referencia externa: @slot.External.Code · edición @slot.External.Version</p>
+                <p class="mb-1">@slot.External.RepositoryReference</p>
+                <p class="small mb-0">@slot.External.ApprovedBy · @slot.External.ApprovedOn?.ToString("dd/MM/yyyy") · SHA-256 declarado: @slot.External.Sha256</p>
+            }
+            else { <p class="text-muted mb-0">Pendiente de evidencia.</p> }
+        }
+        else
+        {
+            var external = slot.Pdf is null && (externalModes.Contains(slot.Key) || HasExternal(slot.External));
+            <label for="@(prefix + "-source")">Origen</label>
+            <select id="@(prefix + "-source")" class="form-select mb-2" value="@(external ? "external" : "pdf")"
+                    @onchange="e => ChangeMode(slot.Key, e)">
+                <option value="pdf">PDF del Gestor Documental</option>
+                <option value="external">Referencia externa restringida</option>
+            </select>
+            @if (external)
+            {
+                <RestrictedEvidenceEditor Model="slot.External" Prefix="@prefix" />
+            }
+            else
+            {
+                var chosen = slot.Pdf?.VersionId ?? Guid.Empty;
+                <label for="@(prefix + "-version")">Versión PDF de @slot.Label</label>
+                <select id="@(prefix + "-version")" class="form-select mb-2" value="@chosen" @onchange="e => Choose(slot.Key, e.Value?.ToString())">
+                    <option value="@Guid.Empty">Seleccione un PDF</option>
+                    @if (chosen != Guid.Empty && !Options.Any(o => o.Id == chosen))
+                    {
+                        <option value="@chosen">@slot.Pdf?.Code · v@(slot.Pdf?.Version) (ya no seleccionable para confirmar)</option>
+                    }
+                    @foreach (var option in Options.Where(o => o.Id == chosen || o.Label.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+                    {
+                        <option value="@option.Id">@option.Label</option>
+                    }
+                </select>
+                @if (slot.Pdf is { } selected && chosen != Guid.Empty)
+                {
+                    <label for="@(prefix + "-location")">Página o sección del PDF (opcional)</label>
+                    <input id="@(prefix + "-location")" class="form-control mb-2" maxlength="300" @bind="selected.LocationInPdf" />
+                    @if (slot.Key == "dossier")
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="UseDossier">
+                            Este PDF incluye también la valoración técnica y la revisión de Calidad
+                        </button>
+                    }
+                }
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public SupplierQualificationData Model { get; set; } = null!;
+    [Parameter] public IReadOnlyList<SupplierEvidenceOption> Options { get; set; } = [];
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public Guid AssessmentId { get; set; }
+    private readonly HashSet<string> externalModes = [];
+    private string search = "";
+
+    private static bool HasExternal(RestrictedEvidenceReference r) =>
+        r is not null && (r.ApprovedOn.HasValue || new[] { r.Code, r.Version, r.RepositoryReference, r.Sha256, r.ApprovedBy }.Any(s => !string.IsNullOrWhiteSpace(s)));
+
+    private void ChangeMode(string key, ChangeEventArgs e)
+    {
+        var external = e.Value?.ToString() == "external";
+        if (external) externalModes.Add(key);
+        else externalModes.Remove(key);
+        Set(key, null, clearExternal: !external);
+    }
+
+    private void Choose(string key, string? value) =>
+        Set(key, Guid.TryParse(value, out var id) && id != Guid.Empty ? new() { VersionId = id } : null, clearExternal: true);
+
+    private void UseDossier()
+    {
+        if (Model.DossierPdf is not { } dossier || dossier.VersionId == Guid.Empty) return;
+        foreach (var key in new[] { "technical", "quality" })
+        {
+            externalModes.Remove(key);
+            Set(key, new() { VersionId = dossier.VersionId, Code = dossier.Code, Version = dossier.Version }, clearExternal: true);
+        }
+    }
+
+    private void Set(string key, SupplierDocumentEvidence? pdf, bool clearExternal)
+    {
+        switch (key)
+        {
+            case "dossier": Model.DossierPdf = pdf; if (clearExternal) Model.Dossier = new(); break;
+            case "technical": Model.TechnicalReviewPdf = pdf; if (clearExternal) Model.TechnicalReview = new(); break;
+            case "quality": Model.QualityReviewPdf = pdf; if (clearExternal) Model.QualityReview = new(); break;
+        }
+    }
+}

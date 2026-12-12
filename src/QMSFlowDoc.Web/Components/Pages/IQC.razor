@@ -10,6 +10,9 @@
 @inject QmsDbContext DbContext
 @inject IPermissionService PermissionService
 @inject IJSRuntime JS
+@using QMSFlowDoc.Web.Services
+@inject IqcPdfExportService IqcReports
+@inject ILogger<IQC> Logger
 
 <PageTitle>Control Interno de Calidad (IQC) — QMSFlowDoc</PageTitle>
 
@@ -35,6 +38,12 @@
                 <p class="text-muted mb-0">Monitorización del desempeño de sistemas analíticos y validación de reglas de Westgard (ISO 15189:2022 §7.3.7.2).</p>
             </div>
             <div class="d-flex gap-2">
+                <a href="/iqc/sessions" class="btn btn-outline-primary">Jornadas programadas por citómetro</a>
+                @if (canPrint)
+                {
+                    <button class="btn btn-outline-primary rounded-pill px-3" disabled="@pdfBusy" @onclick="() => DownloadIqcPdf(new(IqcPdfKind.HISTORY))">PDF historial completo</button>
+                    <button class="btn btn-outline-primary rounded-pill px-3" disabled="@(pdfBusy || string.IsNullOrWhiteSpace(selectedEquipment) || string.IsNullOrWhiteSpace(selectedAnalyte) || string.IsNullOrWhiteSpace(selectedLevel))" @onclick="() => DownloadIqcPdf(new(IqcPdfKind.SERIES, Equipment: selectedEquipment, Analyte: selectedAnalyte, Level: selectedLevel))">PDF serie seleccionada</button>
+                }
                 <button class="btn btn-outline-secondary rounded-pill px-3" @onclick="LoadData">
                     <i class="bi bi-arrow-clockwise me-1"></i>Actualizar
                 </button>
@@ -55,6 +64,11 @@
             </div>
         }
 
+        @if (!string.IsNullOrWhiteSpace(pdfMessage))
+        {
+            <div role="status" class="alert @(pdfError ? "alert-danger" : "alert-info")">@pdfMessage</div>
+        }
+        <div class="alert alert-info small">La gráfica y el estado mostrado en pantalla se recalculan para la visualización. Los PDF conservan el estado y la regla guardados en la base, sin recálculo; no incluyen la gráfica. Consultar no modifica los controles históricos. Los simulacros se realizan en una base de pruebas separada.</div>
         <!-- Filter & Summary Row -->
         <div class="row g-4 mb-4">
             <!-- Filter Panel -->
@@ -141,9 +155,7 @@
                                 <i class="bi bi-graph-up-arrow fs-1 opacity-50 mb-3 d-block"></i>
                                 <h5 class="fw-semibold">Seleccione un Equipo, Analito y Nivel de Control</h5>
                                 <p class="small mb-4">Debe seleccionar todos los filtros de configuración para visualizar el gráfico de Levey-Jennings.</p>
-                                <button class="btn btn-outline-primary rounded-pill px-4" @onclick="GenerateDemoData">
-                                    <i class="bi bi-magic me-2"></i>Cargar Datos de Demostración
-                                </button>
+                                <p class="small">No se insertan datos de demostración en los registros del laboratorio.</p>
                             </div>
                         }
                         else if (!activeResults.Any())
@@ -159,9 +171,6 @@
                                             <i class="bi bi-plus-circle me-2"></i>Registrar Primero
                                         </button>
                                     }
-                                    <button class="btn btn-outline-secondary rounded-pill px-4" @onclick="GenerateDemoData">
-                                        Generar Simulación
-                                    </button>
                                 </div>
                             </div>
                         }
@@ -304,7 +313,7 @@
                                 <th scope="col" class="py-3 text-center">Z-Score</th>
                                 <th scope="col" class="py-3">Estado</th>
                                 <th scope="col" class="py-3">Regla / Comentarios</th>
-                                @if (canDelete)
+                                @if (canDelete || canPrint)
                                 {
                                     <th scope="col" class="py-3 pe-4 text-end">Acciones</th>
                                 }
@@ -314,7 +323,7 @@
                             @if (!activeResults.Any())
                             {
                                 <tr>
-                                    <td colspan="@(canDelete ? 11 : 10)" class="text-center py-5 text-muted">
+                                    <td colspan="@(canDelete || canPrint ? 11 : 10)" class="text-center py-5 text-muted">
                                         <i class="bi bi-journal-x fs-1 opacity-50 mb-2 d-block"></i>
                                         No hay registros de control que coincidan con la selección.
                                     </td>
@@ -365,12 +374,13 @@
                                             }
                                             <span class="text-muted">@r.Comments</span>
                                         </td>
-                                        @if (canDelete)
+                                        @if (canDelete || canPrint)
                                         {
                                             <td class="py-3 pe-4 text-end">
-                                                <button class="btn btn-outline-danger btn-sm rounded-pill" @onclick="() => DeleteResult(r)" title="Eliminar Registro">
+                                                @if (canPrint) { <button class="btn btn-outline-primary btn-sm rounded-pill me-1" disabled="@pdfBusy" @onclick="() => DownloadIqcPdf(new(IqcPdfKind.RESULT, r.Id))">Resultado PDF</button> }
+                                                @if (canDelete) { <button class="btn btn-outline-danger btn-sm rounded-pill" @onclick="() => DeleteResult(r)" title="Eliminar Registro">
                                                     <i class="bi bi-trash"></i>
-                                                </button>
+                                                </button> }
                                             </td>
                                         }
                                     </tr>
@@ -483,6 +493,27 @@
 </style>
 
 @code {
+    private bool canPrint, pdfBusy, pdfError;
+    private string? pdfMessage;
+    private async Task DownloadIqcPdf(IqcPdfRequest request)
+    {
+        if (pdfBusy || AuthStateTask is null) return;
+        pdfBusy = true; pdfError = false; pdfMessage = null;
+        try
+        {
+            var result = await IqcReports.ExportAsync((await AuthStateTask).User,request);
+            await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
+            pdfMessage = "PDF de los registros guardados preparado para descarga, sin recalcular estados ni modificar controles.";
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { pdfError=true; pdfMessage=ex.Message; }
+        catch (UnauthorizedAccessException) { pdfError=true; pdfMessage="No dispone de lectura e impresión vigentes de Quality o la cuenta no está disponible."; }
+        catch (Exception ex)
+        {
+            var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex,"Incidencia {Incident} al exportar IQC PDF",incident);
+            pdfError=true; pdfMessage=$"No se ha podido generar o descargar el PDF. Incidencia: {incident}.";
+        }
+        finally { pdfBusy=false; }
+    }
     [CascadingParameter]
     private Task<AuthenticationState>? AuthStateTask { get; set; }
 
@@ -525,6 +556,7 @@
             var user = authState.User;
 
             var hasQuality = (await PermissionService.GetPermissionsForUserAsync(user, "Quality")).CanRead;
+            canPrint = hasQuality && (await PermissionService.GetPermissionsForUserAsync(user,"Quality")).CanPrint;
             isAuthorized = user.IsInRole("Administrador") || user.IsInRole("Director") || hasQuality;
 
             canCreate = user.IsInRole("Administrador") || user.IsInRole("Director") || (await PermissionService.GetPermissionsForUserAsync(user, "Quality")).CanCreate;
@@ -547,7 +579,7 @@
 
     private async Task LoadData()
     {
-        allResults = await DbContext.IQCResults.ToListAsync();
+        allResults = await IqcStoredResultReader.LoadAsync(DbContext);
         
         // Re-extract lists for filters
         equipmentList = allResults.Select(r => r.EquipmentName).Distinct().OrderBy(e => e).ToList();
@@ -812,7 +844,9 @@
 
     private async Task DeleteResult(IQCResult result)
     {
-        DbContext.IQCResults.Remove(result);
+        var stored = await DbContext.IQCResults.SingleOrDefaultAsync(r => r.Id == result.Id);
+        if (stored is null) { statusMessage = "El registro ya no existe. Actualice el historial."; return; }
+        DbContext.IQCResults.Remove(stored);
 
         var audit = new AuditLog
         {
@@ -934,71 +968,6 @@
                 continue;
             }
         }
-    }
-
-    private async Task GenerateDemoData()
-    {
-        // Add 16 points for Hemoglobina, Normal, target mean 14.0, SD 0.4
-        string eqName = "Citómetro Hematología Sysmex";
-        string anName = "Hemoglobina";
-        string lvlName = "Normal Lot A";
-        double mean = 14.0;
-        double sd = 0.4;
-
-        // Clear existing demo records if any, to start fresh
-        var existing = allResults.Where(r => r.EquipmentName == eqName && r.AnalyteName == anName && r.Level == lvlName);
-        DbContext.IQCResults.RemoveRange(existing);
-
-        var now = DateTime.UtcNow.AddDays(-16);
-        
-        // Mock values demonstrating various rules:
-        // 1-10: In control, minor fluctuations
-        // 11: 1-2s Warning (value = 14.85, z = +2.125)
-        // 12: Back in control (value = 14.1)
-        // 13: 1-3s Rejection (value = 15.3, z = +3.25)
-        // 14: Back in control (value = 13.9)
-        // 15-16: 2-2s Rejection (values = 14.85, 14.90, both z > +2.0)
-        double[] values = new double[] {
-            13.95, 14.12, 13.88, 14.05, 14.22, 13.90, 14.01, 14.10, 13.98, 14.03, // 1-10 OK
-            14.85, // 11: 1-2s Warning
-            14.10, // 12: OK
-            15.30, // 13: 1-3s Rejection
-            13.90, // 14: OK
-            14.85, 14.90 // 15-16: 2-2s Rejection
-        };
-
-        for (int i = 0; i < values.Length; i++)
-        {
-            var result = new IQCResult
-            {
-                Id = Guid.NewGuid(),
-                EquipmentName = eqName,
-                AnalyteName = anName,
-                Level = lvlName,
-                Value = values[i],
-                Mean = mean,
-                SD = sd,
-                Date = now.AddDays(i).AddHours(i),
-                Comments = i switch
-                {
-                    10 => "Advertencia 1-2s simulada",
-                    12 => "Regla 1-3s violada (Rechazo analítico)",
-                    15 => "2-2s violada - punto 1",
-                    16 => "2-2s violada - punto 2 (Rechazo analítico)",
-                    _ => "Simulación de control en rango"
-                }
-            };
-            DbContext.IQCResults.Add(result);
-        }
-
-        await DbContext.SaveChangesAsync();
-
-        selectedEquipment = eqName;
-        selectedAnalyte = anName;
-        selectedLevel = lvlName;
-
-        statusMessage = "Datos de simulación para Hemoglobina generados correctamente.";
-        await LoadData();
     }
 
     public class CreateIQCRequest

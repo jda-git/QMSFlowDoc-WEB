@@ -1,0 +1,8 @@
+@page "/inventory/cocktails"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject NavigationManager Navigation
+
+@code {
+    protected override void OnInitialized() =>
+        Navigation.NavigateTo("/inventory?tab=cocktails", replace: true);
+}

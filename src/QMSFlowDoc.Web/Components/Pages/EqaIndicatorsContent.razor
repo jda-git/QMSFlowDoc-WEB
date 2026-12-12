@@ -1,0 +1,78 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Domain.Entities
+@inject EqaIndicatorService Indicators
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<EqaIndicatorsContent> Logger
+
+<PageTitle>I-05: recepción EQA y conciliación de cobertura - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/eqa">Volver a EQA/PEEC</a>
+    <h2 class="mt-3">I-05: recepción EQA y conciliación de cobertura</h2>
+    <div class="alert alert-warning">Consulta provisional de dos componentes independientes. La proporción A solo describe rondas con evaluación computable; no declara completo el denominador institucional. B es un inventario para revisar, no un porcentaje de cobertura. No hay aprobación, objetivos o acciones automáticas.</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    <div class="d-flex gap-3 flex-wrap align-items-end mb-3">
+        <label>Año de RECEPCIÓN (A)<input type="number" min="2000" max="2100" class="form-control" @bind="year" disabled="@busy" /></label>
+        @if(canReadMethods){<label class="mb-2"><input type="checkbox" @bind="includeMethods" disabled="@busy" /> Incluir inventario ACTUAL de Métodos (B)</label>}
+        <button class="btn btn-primary" disabled="@busy" @onclick="Reload">Consultar</button>
+        @if(view?.CanPrint==true){<button class="btn btn-outline-primary" disabled="@busy" @onclick="Export">PDF: nueva captura con los filtros mostrados</button>}
+    </div>
+    @if(view is not null)
+    {
+        var n=view.Summary;
+        <p>Consulta mostrada: recepciones <strong>@view.Query.ReceiptYear</strong> · Corte actual @view.LocalCut.ToString("dd/MM/yyyy") · Captura @view.CapturedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Las fechas y estados son los guardados ahora, no un cierre histórico reconstruido.</p>
+        <section class="card mb-3"><div class="card-body">
+            <h4>A. Rondas recibidas: satisfacción observada</h4>
+            <p><a href="/eqa/round-reviews">Registrar y revisar participación, evaluabilidad y causas de cada ronda</a>. Esta vista de fuentes no aplica exclusiones ni reemplaza su proporción observada.</p>
+            <p class="small">@EqaIndicatorService.SatisfactionRule</p>
+            <p class="fs-5 mb-1"><strong>@n.Satisfactory / @n.EvaluatedDenominator = @EqaIndicatorService.Percent(n.ObservedPercentage)</strong> entre evaluadas computables.</p>
+            <p>Recibidas: @n.Received · No satisfactorias computables: @n.Unsatisfactory · Pendientes/incoherentes: @n.PendingOrInconsistent · No evaluables declaradas: @n.NotEvaluable · Canceladas: @n.Cancelled</p>
+            <div class="alert alert-info">Un porcentaje observado alto no prueba que todas las rondas recibidas fueran evaluables ni satisfactorias. Pendientes, desconocidas, no evaluables y sus causas deben conciliarse. Sin fecha de envío no equivale automáticamente a no participación.</div>
+            <ul class="small">
+                @foreach(var o in new[]{EQAPerformance.SATISFACTORY,EQAPerformance.ACCEPTABLE,EQAPerformance.ACCEPTABLE_WITH_OBSERVATIONS}){<li>@o: @view.Rounds.Count(r=>r.Outcome==o&&EqaIndicatorService.Bucket(r,view.LocalCut)==EqaReceiptBucket.SATISFACTORY) computables.</li>}
+                <li>Recepciones futuras del año seleccionado, fuera del corte: @n.FutureReceipts.</li>
+                <li>Sin recepción en todos los Year: @n.UndatedAll; de ellas con Year @view.Query.ReceiptYear: @n.UndatedStoredYear. No pueden adscribirse con certeza a esta cohorte.</li>
+                <li>Recibidas excluidas por papelera o padre ausente/eliminado: @n.ArchivedOrMissingParent (sin mostrar contenido archivado).</li>
+            </ul>
+            <div class="table-responsive" style="max-height:30rem;overflow:auto"><table class="table table-sm table-bordered align-middle">
+                <thead class="table-light sticky-top"><tr><th>Ronda / programa</th><th>Recepción real / Year</th><th>Estado / conclusión</th><th>Evaluación / envío</th><th>Clasificación</th></tr></thead>
+                <tbody>@foreach(var r in view.Rounds){<tr><td>@r.Id<br />@r.ProgramCode<br /><span class="small">Programa actual: @r.ProgramStatus</span></td><td>@EqaIndicatorService.Date(r.Receipt)<br />Year guardado: @r.StoredYear</td><td>@r.Status<br />@r.Outcome</td><td>@EqaIndicatorService.Date(r.Evaluation)<br />Envío: @EqaIndicatorService.Date(r.Submission)</td><td>@EqaIndicatorService.BucketLabel(EqaIndicatorService.Bucket(r,view.LocalCut))</td></tr>}</tbody>
+            </table></div>
+        </div></section>
+        @if(view.Coverage is{}c)
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h4>B. Inventario actual para conciliar cobertura externa</h4>
+                <div class="alert alert-warning"><strong>Cobertura porcentual en este inventario: NO CALCULABLE.</strong> Un mapping o una inscripción no bastan. <a href="/eqa/coverage">Consultar y completar las evaluaciones revisadas por método</a> para clasificar necesidad, evidencia y vigencia.</div>
+                <p>Corte actual @view.LocalCut.ToString("dd/MM/yyyy") · Inscripciones examinadas del año @c.EnrollmentYear, independiente del año de recepción A.</p>
+                <p>Métodos ACTIVE: @c.ActiveMethods.Count · Con vínculos declarados: @c.WithDeclaredLinks · Sin vínculos declarados: @c.WithoutDeclaredLinks · Fuera de ACTIVE: @c.NonActiveMethods (estado desconocido: @c.UnknownMethodStatus).</p>
+                <div class="table-responsive" style="max-height:30rem;overflow:auto"><table class="table table-sm table-bordered align-middle">
+                    <thead class="table-light sticky-top"><tr><th>Método actual</th><th>Versión / fecha efectiva</th><th>Vínculos EQA declarados</th></tr></thead>
+                    <tbody>@foreach(var m in c.ActiveMethods){<tr><td><strong>@m.Code</strong> · @m.Name<br /><span class="small">@m.Id</span></td><td>@(m.CurrentVersion??"No consta")<br />@EqaIndicatorService.Date(m.EffectiveDate)<br />Coincidencias APPROVED fechadas al corte: @m.ApprovedCurrentVersionMatches<br /><span class="small">No acredita firma, informe verificado o vigencia clínica.</span></td><td>@if(m.Links.Count==0){<span>Sin vínculo declarado; no prueba ausencia de alternativa externa.</span>}@foreach(var l in m.Links){<div class="small text-break mb-2" style="white-space:pre-wrap">@EqaIndicatorService.LinkText(l)</div>}</td></tr>}</tbody>
+                </table></div>
+                <details class="mt-3"><summary>Vínculos sin método activo conciliado: @c.UnreconciledLinks.Count</summary>@foreach(var l in c.UnreconciledLinks){<div class="small text-break my-2" style="white-space:pre-wrap">@EqaIndicatorService.LinkText(l)</div>}</details>
+            </div></section>
+        }
+        else{<div class="alert alert-secondary">B no solicitado: no se consultó el catálogo de Métodos ni se deduce ausencia de cobertura.</div>}
+        <details class="card mb-3"><summary class="card-header">Fuentes, reglas y límites</summary><div class="card-body"><p>@EqaIndicatorService.Scope</p><p>@EqaIndicatorService.RoundRules</p><p>@EqaIndicatorService.SubmissionRules</p>@if(view.Coverage!=null){<p>@EqaIndicatorService.CoverageRules</p>}</div></details>
+    }
+</div>
+
+@code{
+    private EqaIndicatorSnapshot? view;private bool busy,canReadMethods,includeMethods;private int year;private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        year=TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")).Year;
+        await Work(async()=>{canReadMethods=await Indicators.CanReadMethodsAsync((await Authentication.GetAuthenticationStateAsync()).User);includeMethods=canReadMethods;await Read();});
+    }
+    private async Task Read()=>view=await Indicators.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,new(year,includeMethods));
+    private Task Reload()=>Work(Read);
+    private Task Export()=>Work(async()=>{if(view==null)return;var pdf=await Indicators.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Query);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=null;
+        try{await action();}
+        catch(Exception ex){var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"EQA indicator sources error {IncidentId}",incident);error=$"No se pudo completar la consulta/exportación. Compruebe los filtros y permisos o indique la incidencia {incident} al administrador.";}
+        finally{busy=false;}
+    }
+}

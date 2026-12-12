@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework Condition="'$(QmsServerRelease)' != 'true'">net9.0</TargetFramework>
+    <TargetFramework Condition="'$(QmsServerRelease)' == 'true'">net10.0</TargetFramework>
+    <QmsEfVersion Condition="'$(QmsServerRelease)' != 'true'">9.0.0</QmsEfVersion>
+    <QmsEfVersion Condition="'$(QmsServerRelease)' == 'true'">$(QmsRuntimeVersion)</QmsEfVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -12,6 +15,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="$(QmsEfVersion)" />
   </ItemGroup>
 </Project>

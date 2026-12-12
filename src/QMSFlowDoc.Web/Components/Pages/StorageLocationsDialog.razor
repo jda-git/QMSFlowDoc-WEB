@@ -1,0 +1,142 @@
+@using System.ComponentModel.DataAnnotations
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject StorageLocationCatalogService Catalog
+@inject AuthenticationStateProvider Authentication
+@inject ILogger<StorageLocationsDialog> Logger
+
+<div class="modal fade show d-block" style="background: rgba(0,0,0,0.5)" role="dialog" aria-modal="true" aria-labelledby="storage-locations-title">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable @(QuickAdd ? "" : "modal-lg")">
+        <div class="modal-content rounded-4">
+            <div class="modal-header bg-success text-white">
+                <h2 id="storage-locations-title" class="modal-title h5"><i class="bi bi-geo-alt me-2" aria-hidden="true"></i>@(QuickAdd ? "Nueva ubicación" : "Ubicaciones de almacenamiento")</h2>
+                <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" disabled="@busy" @onclick="CloseAsync"></button>
+            </div>
+            <div class="modal-body">
+                @if (!QuickAdd)
+                {
+                    <p class="small text-muted">Estas ubicaciones se pueden elegir en el catálogo de reactivos y al registrar lotes. Use un nombre distinto para cada lugar físico.</p>
+                    @if (Locations.Count == 0)
+                    {
+                        <p class="text-muted">Aún no hay ubicaciones registradas.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm align-middle">
+                                <thead><tr><th scope="col">Ubicación</th><th scope="col">Descripción</th>@if (CanEdit) { <th scope="col"><span class="visually-hidden">Acciones</span></th> }</tr></thead>
+                                <tbody>
+                                @foreach (var location in Locations)
+                                {
+                                    <tr @key="location.Id">
+                                        <th scope="row" class="fw-medium text-break">@location.Name</th>
+                                        <td class="text-break">@(location.Description ?? "—")</td>
+                                        @if (CanEdit)
+                                        {
+                                            <td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => Edit(location)" aria-label="@($"Editar {location.Name}")">Editar</button></td>
+                                        }
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+                @if (model.Id.HasValue ? CanEdit : CanCreate)
+                {
+                    @if (!QuickAdd)
+                    {
+                        <h3 class="h6">@(model.Id.HasValue ? "Editar ubicación" : "Nueva ubicación")</h3>
+                        @if (model.Id.HasValue)
+                        {
+                            <p class="small text-muted">Cambie el nombre solo para corregir la misma ubicación. Para otro lugar físico, cree una nueva.</p>
+                        }
+                    }
+                    <EditForm Model="model" OnValidSubmit="SaveAsync">
+                        <DataAnnotationsValidator />
+                        <fieldset disabled="@busy">
+                            <label for="storage-location-name" class="form-label">Nombre *</label>
+                            <InputText id="storage-location-name" class="form-control" @bind-Value="model.Name" maxlength="@StorageLocationCatalogService.MaxNameLength" placeholder="Ej. Nevera 1 · balda 2" />
+                            <ValidationMessage For="() => model.Name" class="small text-danger" />
+                            <label for="storage-location-description" class="form-label mt-3">Descripción (opcional)</label>
+                            <InputTextArea id="storage-location-description" class="form-control" @bind-Value="model.Description" maxlength="@StorageLocationCatalogService.MaxDescriptionLength" rows="2" />
+                            <div class="d-flex justify-content-end gap-2 mt-3">
+                                @if (QuickAdd || model.Id.HasValue)
+                                {
+                                    <button type="button" class="btn btn-light" @onclick="CancelEditAsync">Cancelar</button>
+                                }
+                                <button type="submit" class="btn btn-success">@(busy ? "Guardando…" : "Guardar ubicación")</button>
+                            </div>
+                        </fieldset>
+                    </EditForm>
+                }
+                @if (error is not null) { <p class="alert alert-danger mt-3 mb-0" role="alert">@error</p> }
+                @if (message is not null) { <p class="alert alert-success mt-3 mb-0" role="status">@message</p> }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<StorageLocation> Locations { get; set; } = [];
+    [Parameter] public bool QuickAdd { get; set; }
+    [Parameter] public bool CanCreate { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public EventCallback<StorageLocation> OnSaved { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private LocationForm model = new();
+    private bool busy;
+    private string? error;
+    private string? message;
+
+    private void Edit(StorageLocation location)
+    {
+        model = new() { Id = location.Id, Name = location.Name, Description = location.Description };
+        error = message = null;
+    }
+
+    private Task CloseAsync() => busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private Task CancelEditAsync()
+    {
+        if (QuickAdd) return CloseAsync();
+        model = new();
+        error = message = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try
+        {
+            var principal = (await Authentication.GetAuthenticationStateAsync()).User;
+            var location = await Catalog.SaveAsync(principal, model.Id, model.Name, model.Description);
+            model = new();
+            message = "Ubicación guardada.";
+            await OnSaved.InvokeAsync(location);
+        }
+        catch (ControlledRecordValidationException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException) { error = "No tiene permisos para guardar la ubicación."; }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "No se pudo guardar una ubicación de inventario. Incidencia {Incident}", incident);
+            error = $"No se ha podido guardar la ubicación. Incidencia: {incident}.";
+        }
+        finally { busy = false; }
+    }
+
+    private sealed class LocationForm
+    {
+        public Guid? Id { get; init; }
+        [Required(ErrorMessage = "Introduzca el nombre de la ubicación.")]
+        [StringLength(StorageLocationCatalogService.MaxNameLength, ErrorMessage = "El nombre no puede superar los 120 caracteres.")]
+        public string Name { get; set; } = "";
+        [StringLength(StorageLocationCatalogService.MaxDescriptionLength, ErrorMessage = "La descripción no puede superar los 500 caracteres.")]
+        public string? Description { get; set; }
+    }
+}

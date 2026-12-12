@@ -1,0 +1,85 @@
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@inject IqcSessionService Sessions
+@inject AuthenticationStateProvider Authentication
+@inject ILogger<IqcAmendmentForm> Logger
+@inject IJSRuntime JS
+
+<section class="card border-warning my-3"><div class="card-body">
+    <h5>@IqcSessionRevisionHistory.Label(Kind)</h5>
+    <p>Se conservarán los originales y revisiones previas. Al guardar quedará pendiente una nueva revisión; no se convierte automáticamente la jornada en conforme. Equipo, día e inicio previsto originales no se desplazan para cambiar el denominador.</p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(Kind is IqcRevisionKind.AMEND_FACT or IqcRevisionKind.WITHDRAW_FACT)
+    {
+        <details><summary>Representación vigente antes de rectificar</summary><div class="small text-break" style="white-space:pre-wrap">@IqcSessionRevisionHistory.DescribeFact(Session.Plan,Target)</div></details>
+    }
+    @if(Kind==IqcRevisionKind.AMEND_FACT && Target!=null)
+    {
+        <div class="row g-3 mt-1">
+            <div class="col-md-6"><label class="form-label">Fecha/hora local corregida</label><input type="datetime-local" step="1" class="form-control" @bind="occurred" /></div>
+            @if(Target.Kind==IqcSessionFactKind.CONTROL)
+            {
+                <div class="col-md-6"><label class="form-label">Control requerido</label><select class="form-select" @bind="control"><option value="">Seleccione control</option>@foreach(var c in IqcSessionService.Controls(Session.Plan)){<option value="@c.Id">@c.Name</option>}</select></div>
+                <div class="col-md-6"><label class="form-label">Resultado corregido según evidencia</label><select class="form-select" @bind="outcome"><option value="@IqcSessionOutcome.NOT_EVALUABLE">No evaluable</option><option value="@IqcSessionOutcome.FAILED">No conforme</option><option value="@IqcSessionOutcome.CONFORMING">Conforme</option></select></div>
+                @if(outcome==IqcSessionOutcome.CONFORMING){<div class="col-md-6"><label class="form-label">QC válido hasta (no duración automática)</label><input type="datetime-local" step="1" class="form-control" @bind="validUntil" /></div>}
+            }
+            @if(Target.Kind==IqcSessionFactKind.USE_INTERVAL){<div class="col-md-6"><label class="form-label">Fin del intervalo corregido</label><input type="datetime-local" step="1" class="form-control" @bind="end" /></div>}
+            <div class="col-12"><label class="form-label">Referencia primaria del hecho corregido</label><input class="form-control" maxlength="1000" @bind="factEvidence" /></div>
+            <div class="col-12"><label class="form-label">Notas / gestión del hecho corregido</label><textarea class="form-control" maxlength="3000" @bind="factNotes"></textarea></div>
+        </div>
+    }
+    @if(Kind==IqcRevisionKind.AMEND_PROGRAM)
+    {
+        <label class="form-label mt-2">Código y edición del PNT/programa corregidos</label><input class="form-control" maxlength="500" @bind="procedure" />
+        <label class="form-label mt-2">Referencia de programación corregida</label><input class="form-control" maxlength="1000" @bind="planning" />
+        <label class="form-label mt-2">Notas de programación corregidas</label><textarea class="form-control" maxlength="2000" @bind="planningNotes"></textarea>
+        <p class="mt-2">Requisitos identificados: conserve su identidad al corregir el nombre. No puede retirar un requisito con controles vigentes. Una retirada de hechos realmente erróneos exige administrador y evidencia; un fallo real debe gestionarse, no ocultarse.</p>
+        @foreach(var c in controls)
+        {
+            <div class="d-flex gap-2 my-2" @key="c.Id"><label class="flex-grow-1"><span class="small text-muted">@c.Id</span><input class="form-control" maxlength="200" @bind="c.Name" /></label><button class="btn btn-outline-secondary" disabled="@(busy||Session.Plan.Facts.Any(f=>f.ControlId==c.Id))" @onclick="()=>controls.Remove(c)">Retirar requisito sin controles</button></div>
+        }
+        <button class="btn btn-outline-primary" disabled="@(busy||controls.Count>=30)" @onclick="()=>controls.Add(new(){Id=Guid.NewGuid()})">Añadir requisito omitido</button>
+    }
+    @if(Kind==IqcRevisionKind.WITHDRAW_FACT){<div class="alert alert-warning mt-2">Solo administrador. Es una retirada lógica de un registro factual erróneo, no un borrado ni una recuperación de QC. El valor original, autor, fecha y motivo seguirán en pantalla/PDF/auditoría. Si fue un fallo real, cancele y registre su gestión/recuperación.</div>}
+    @if(Kind==IqcRevisionKind.REOPEN){<p class="mt-2">Se conserva la revisión anterior y se abre una representación pendiente para incorporar evidencia omitida. Los nuevos hechos históricos quedan identificados en el historial; el indicador no recupera conformidad hasta la nueva revisión.</p>}
+    <label class="form-label mt-3">Motivo factual / alcance e impacto de la rectificación o reapertura</label><textarea class="form-control" maxlength="3000" @bind="reason"></textarea>
+    <label class="form-label mt-2">Referencia a evidencia primaria de la enmienda</label><input class="form-control" maxlength="1000" @bind="evidence" />
+    <label class="d-block mt-3"><input type="checkbox" @bind="confirmed" /> He contrastado la evidencia: es una rectificación/reapertura justificada, no una retirada de un fallo real para ocultarlo o convertir una recuperación en un resultado inicial conforme.</label>
+    <label class="form-label mt-2">Contraseña del usuario actual (Editar y Aprobar en Calidad)</label><input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" />
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-warning" disabled="@(busy||!confirmed)" @onclick="Save">Conservar enmienda y solicitar nueva revisión</button><button class="btn btn-outline-secondary" disabled="@busy" @onclick="Cancel">Cancelar</button></div>
+</div></section>
+
+@code{
+    [Parameter,EditorRequired] public IqcSessionCard Session{get;set;}=default!;
+    [Parameter] public IqcRevisionKind Kind{get;set;}
+    [Parameter] public IqcSessionFact? Target{get;set;}
+    [Parameter] public EventCallback Saved{get;set;}
+    [Parameter] public EventCallback Cancelled{get;set;}
+    private string? loaded,error; private bool busy,confirmed;
+    private DateTime occurred,validUntil,end; private Guid? control; private IqcSessionOutcome outcome;
+    private string factEvidence="",factNotes="",procedure="",planning="",planningNotes="",reason="",evidence="",password="";
+    private List<ControlEdit> controls=new();
+    private sealed class ControlEdit{public Guid Id{get;set;} public string Name{get;set;}="";}
+    protected override void OnParametersSet()
+    {
+        var key=$"{Session.Plan.RevisionToken}/{Kind}/{Target?.Id}";if(loaded==key)return;loaded=key;confirmed=false;password=reason=evidence="";error=null;
+        var s=Session.Plan;occurred=Target?.OccurredAtLocal??s.ScheduledDate.AddHours(8);validUntil=Target?.ValidUntilLocal??s.ScheduledDate.AddHours(18);end=Target?.EndAtLocal??s.ScheduledDate.AddHours(15);control=Target?.ControlId;outcome=Target?.Outcome??IqcSessionOutcome.NOT_EVALUABLE;factEvidence=Target?.EvidenceReference??"";factNotes=Target?.Notes??"";
+        procedure=s.ProcedureReference;planning=s.PlanningEvidence;planningNotes=s.PlanningNotes;controls=IqcSessionService.Controls(s).Select(c=>new ControlEdit{Id=c.Id,Name=c.Name}).ToList();
+    }
+    private async Task Save()
+    {
+        if(busy)return;busy=true;error=null;
+        try
+        {
+            if(!await JS.InvokeAsync<bool>("confirm","¿Conservar esta enmienda con motivo y evidencia? Quedará pendiente de nueva revisión y el original seguirá visible."))return;
+            IqcFactRequest? replacement=Kind==IqcRevisionKind.AMEND_FACT&&Target!=null?new(Target.Kind,occurred,control,outcome,Target.Kind==IqcSessionFactKind.CONTROL&&outcome==IqcSessionOutcome.CONFORMING?validUntil:null,Target.Kind==IqcSessionFactKind.USE_INTERVAL?end:null,factEvidence,factNotes):null;
+            IqcProgramCorrection? program=Kind==IqcRevisionKind.AMEND_PROGRAM?new(procedure,planning,planningNotes,controls.Select(c=>new IqcRequiredControl(c.Id,c.Name)).ToArray()):null;
+            await Sessions.AmendAsync((await Authentication.GetAuthenticationStateAsync()).User,Session.Plan.Id,Session.Plan.RevisionToken,new(Kind,Target?.Id,replacement,program,confirmed,reason,evidence),password);await Saved.InvokeAsync();
+        }
+        catch(DocumentWorkflowException ex){error=ex.Message;}
+        catch(Exception ex){var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"IQC amendment error {IncidentId}",incident);error=$"No se pudo completar la operación. Compruebe permisos/estado y actualice la jornada o indique la incidencia {incident} al administrador.";}
+        finally{password="";busy=false;}
+    }
+    private async Task Cancel(){password="";await Cancelled.InvokeAsync();}
+}

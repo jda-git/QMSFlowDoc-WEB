@@ -1,0 +1,8 @@
+@page "/quality/capa-plans"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+
+<CapaPlansContent InitialAction="@ActionId" />
+@code{
+    [SupplyParameterFromQuery(Name="action")] public Guid? ActionId {get;set;}
+}

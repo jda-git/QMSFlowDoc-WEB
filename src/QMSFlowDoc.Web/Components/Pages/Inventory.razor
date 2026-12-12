@@ -5,12 +5,16 @@
 @using QMSFlowDoc.Shared.DTOs
 @using Microsoft.AspNetCore.Authorization
 @using QMSFlowDoc.Application.Services.Identity
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
 @attribute [Authorize]
 @inject IInventoryService InventoryService
 @inject IJSRuntime JS
 @inject IPermissionService PermissionService
 @inject IUserService UserService
 @inject ILogger<Inventory> Logger
+@inject InventoryPdfExportService InventoryPdfs
+@inject AuthenticationStateProvider PdfAuthentication
 
 <PageTitle>Control de Inventario y Reactivos - QMSFlowDoc</PageTitle>
 
@@ -33,11 +37,14 @@ else
             <h1 class="h3 fw-bold text-dark mb-1"><i class="bi bi-box-seam text-success me-2"></i>Inventario y Reactivos</h1>
             <p class="text-muted mb-0">Control de trazabilidad de reactivos, lotes y vigencia (Requisitos ISO 15189)</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap justify-content-end gap-2">
             @if (canRead)
             {
                 <button class="btn btn-outline-success px-3" @onclick="OpenSupplierManager">
                     <i class="bi bi-building-add me-2"></i> Gestionar Proveedores
+                </button>
+                <button class="btn btn-outline-success px-3" @onclick="() => OpenLocations(false)">
+                    <i class="bi bi-geo-alt me-2" aria-hidden="true"></i> Gestionar ubicaciones
                 </button>
             }
             <button class="btn btn-outline-secondary px-3" @onclick="OpenMovementsModal">
@@ -88,6 +95,11 @@ else
         </div>
     </div>
 
+    @if (exportError != null){<div class="alert alert-danger" role="alert">@exportError</div>}
+    @if(canPrint && activeTab=="catalog")
+    {
+        <button class="btn btn-outline-success btn-sm mb-3" disabled="@printExportBusy" @onclick="()=>ExportPdfAsync(new(InventoryPdfKind.CATALOG,Search:searchTerm,StockFilter:stockFilter))">PDF listado filtrado</button>
+    }
     <!-- Reagents Summary Cards -->
     <div class="row g-3 mb-4">
         <div class="col-md-4">
@@ -134,17 +146,26 @@ else
     <!-- Main Content -->
     <div class="card border-0 shadow-sm rounded-4 p-4 bg-white border">
         <!-- Tabs Navigation -->
-        <ul class="nav nav-tabs mb-4 border-bottom-0">
+        <ul class="nav nav-tabs mb-4 border-bottom-0" aria-label="Secciones de Inventario">
             <li class="nav-item">
                 <button class="nav-link @(activeTab == "catalog" ? "active fw-bold text-success border-bottom border-3 border-success border-0" : "text-secondary border-0") bg-transparent px-4 py-2.5" 
+                        type="button" aria-pressed="@(activeTab == "catalog" ? "true" : "false")"
                         @onclick='() => SetActiveTab("catalog")'>
                     <i class="bi bi-box-seam me-2"></i>Catálogo de Reactivos
                 </button>
             </li>
             <li class="nav-item">
                 <button class="nav-link @(activeTab == "active" ? "active fw-bold text-success border-bottom border-3 border-success border-0" : "text-secondary border-0") bg-transparent px-4 py-2.5" 
+                        type="button" aria-pressed="@(activeTab == "active" ? "true" : "false")"
                         @onclick='() => SetActiveTab("active")'>
                     <i class="bi bi-activity me-2"></i>Reactivos en Activo
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(activeTab == "cocktails" ? "active fw-bold text-success border-bottom border-3 border-success border-0" : "text-secondary border-0") bg-transparent px-4 py-2.5"
+                        type="button" aria-pressed="@(activeTab == "cocktails" ? "true" : "false")"
+                        @onclick='() => SetActiveTab("cocktails")'>
+                    <i class="bi bi-droplet-half me-2"></i>Cócteles de reactivos
                 </button>
             </li>
         </ul>
@@ -310,12 +331,14 @@ else
                     </div>
                 </div>
                 <div class="col-md-4 text-end d-flex align-items-end justify-content-end gap-2">
-                    <button class="btn btn-outline-success px-3" @onclick="PrintActiveReagents" disabled="@(isActiveReagentsLoading || !activeReagentsList.Any())">
+                    @if(canPrint){
+                    <button class="btn btn-outline-success px-3" @onclick="PrintActiveReagents" disabled="@(printExportBusy || isActiveReagentsLoading)">
                         <i class="bi bi-printer me-2"></i> Imprimir PDF
                     </button>
-                    <button class="btn btn-outline-secondary px-3" @onclick="DownloadActiveReagentsCsv" disabled="@(isActiveReagentsLoading || !activeReagentsList.Any())">
+                    <button class="btn btn-outline-secondary px-3" @onclick="DownloadActiveReagentsCsv" disabled="@(printExportBusy || isActiveReagentsLoading || !activeReagentsList.Any())">
                         <i class="bi bi-file-earmark-excel me-2"></i> Exportar CSV
                     </button>
+                    }
                 </div>
             </div>
 
@@ -432,6 +455,10 @@ else
                 </table>
             </div>
         }
+        else if (activeTab == "cocktails")
+        {
+            <CocktailsContent />
+        }
     </div>
 
     <!-- Reagent Detail Bottom Drawer / Side Drawer -->
@@ -457,6 +484,7 @@ else
                     </div>
                 </div>
                 <div class="d-flex gap-2">
+                    @if(canPrint){<button class="btn btn-outline-primary btn-sm" disabled="@printExportBusy" @onclick="()=>ExportPdfAsync(new(InventoryPdfKind.REAGENT,selectedReagent.Id))">PDF ficha, todos los lotes y movimientos</button>}
                     @if (canEdit)
                     {
                         <button class="btn btn-success btn-sm fw-bold px-3 py-2" @onclick="() => OpenRegisterLotModal(null)">
@@ -481,7 +509,7 @@ else
                         </div>
                         <div class="mb-2.5">
                             <span class="text-muted d-block small">Ubicación por Defecto</span>
-                            <span class="fw-medium text-dark"><i class="bi bi-geo-alt-fill text-primary me-1"></i>@(selectedReagent.DefaultLocation?.Name ?? "No asignada")</span>
+                            <span class="fw-medium text-dark"><i class="bi bi-geo-alt-fill text-primary me-1"></i>@(LocationName(selectedReagent.DefaultLocationId) ?? "No asignada")</span>
                         </div>
                         <div class="mb-2.5">
                             <span class="text-muted d-block small">Vida Útil Abierto</span>
@@ -543,7 +571,7 @@ else
                                                     @lot.ExpiryDate.ToString("dd/MM/yyyy")
                                                 </span>
                                             </td>
-                                            <td class="text-muted">@(lot.Location?.Name ?? "Por defecto")</td>
+                                            <td class="text-muted">@(LocationName(lot.LocationId) ?? "Sin asignar")</td>
                                             <td>
                                                 <select class="form-select form-select-sm status-dropdown-select @GetLotStatusColorClass(lot.Status)"
                                                         value="@lot.Status.ToString()" 
@@ -654,7 +682,7 @@ else
                     {
                         <div class="alert alert-success py-2 small mb-3">
                             <i class="bi bi-boxes me-1"></i>
-                            Se incluirán <strong>todos los reactivos activos</strong> con sus lotes en stock y fechas de caducidad.
+                            Se incluirán <strong>todos los reactivos fuera de papelera, en cualquier estado</strong>, con lotes con saldo. No aplica los filtros de pantalla; para ellos use «PDF listado filtrado». El saldo no acredita aptitud clínica.
                         </div>
                     }
                     else if (printExportType == "ORDER")
@@ -666,6 +694,7 @@ else
                         </div>
                     }
 
+                    @if(exportError!=null){<div class="alert alert-danger mt-3" role="alert">@exportError</div>}
                     <div class="d-flex gap-2 justify-content-end mt-4">
                         <button class="btn btn-light" @onclick="() => showPrintExportModal = false">Cancelar</button>
                         <button class="btn btn-outline-primary px-4" @onclick="ExecuteDownloadCsv" disabled="@printExportBusy">
@@ -680,7 +709,7 @@ else
                             { <span class="spinner-border spinner-border-sm me-1"></span> }
                             else
                             { <i class="bi bi-printer me-2"></i> }
-                            Imprimir
+                            Descargar PDF
                         </button>
                     </div>
                 </div>
@@ -692,7 +721,7 @@ else
 <!-- Modal: Registrar / Editar Reactivo -->
 @if (showReagentModal)
 {
-    <div class="modal fade show d-block" style="background: rgba(0,0,0,0.5)">
+    <div class="modal fade show d-block" style="background: rgba(0,0,0,0.5)" inert="@(showLocationsModal && locationQuickAdd)">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content card shadow border-0 rounded-4 w-100">
                 <div class="card-header bg-success text-white py-3 border-0 rounded-top-4 d-flex justify-content-between">
@@ -767,14 +796,24 @@ else
                                 <InputText class="form-control form-control-premium" @bind-Value="reagentModel.StorageConditions" placeholder="Ej. 2-8°C, protegido de la luz" />
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label fw-medium text-secondary">Ubicación por defecto</label>
-                                <select class="form-select form-select-premium" @bind="reagentModel.DefaultLocationId">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between">
+                                    <label for="reagent-default-location" class="form-label fw-medium text-secondary">Ubicación por defecto</label>
+                                    @if (canCreate)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm text-success text-decoration-none p-0 mb-2" @onclick="() => OpenLocations(true)" aria-label="Nueva ubicación de almacenamiento"><i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Nueva</button>
+                                    }
+                                </div>
+                                <select id="reagent-default-location" class="form-select form-select-premium" @bind="reagentModel.DefaultLocationId">
                                     <option value="">-- Ninguna --</option>
                                     @foreach (var loc in storageLocations)
                                     {
                                         <option value="@loc.Id">@loc.Name</option>
                                     }
                                 </select>
+                                @if (storageLocations.Count == 0)
+                                {
+                                    <small class="text-muted">@(canCreate ? "Todavía no hay ubicaciones. Pulse «Nueva»." : "Todavía no hay ubicaciones. Solicite el alta a un responsable.")</small>
+                                }
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label fw-medium text-secondary">Vida Útil Abierto (Días)</label>
@@ -809,6 +848,12 @@ else
             </div>
         </div>
     </div>
+}
+
+@if (showLocationsModal)
+{
+    <StorageLocationsDialog Locations="storageLocations" QuickAdd="locationQuickAdd" CanCreate="canCreate" CanEdit="canEdit"
+                            OnSaved="OnLocationSaved" OnClose="CloseLocations" />
 }
 
 <!-- Modal: Gestionar Proveedores -->
@@ -1015,14 +1060,15 @@ else
                                 <ValidationMessage For="() => lotModel.ReceivedQty" class="text-danger small" />
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label fw-medium text-secondary">Ubicación Física</label>
-                                <select class="form-select form-select-premium" @bind="lotModel.LocationId">
-                                    <option value="">-- Por defecto --</option>
+                                <label for="lot-physical-location" class="form-label fw-medium text-secondary">Ubicación física</label>
+                                <select id="lot-physical-location" class="form-select form-select-premium" @bind="lotModel.LocationId">
+                                    <option value="">Por defecto: @(LocationName(targetReagent?.DefaultLocationId) ?? "sin asignar")</option>
                                     @foreach (var loc in storageLocations)
                                     {
                                         <option value="@loc.Id">@loc.Name</option>
                                     }
                                 </select>
+                                <small class="text-muted">En un lote nuevo puede elegir otra ubicación. Una entrada a un lote existente no lo traslada.</small>
                             </div>
                             
                             <div class="col-md-12">
@@ -1144,6 +1190,8 @@ else
                     <button type="button" class="btn-close btn-close-white" @onclick="() => showMovementsModal = false"></button>
                 </div>
                 <div class="card-body p-4" style="max-height: 70vh; overflow-y: auto;">
+                    @if(canPrint){<button class="btn btn-outline-primary btn-sm mb-3" disabled="@printExportBusy" @onclick="()=>ExportPdfAsync(new(InventoryPdfKind.MOVEMENTS))">PDF historial completo (sin límite de 500 filas)</button>}
+                    @if(exportError!=null){<div class="alert alert-danger" role="alert">@exportError</div>}
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0 small">
                             <thead class="bg-light text-muted text-uppercase">
@@ -1351,6 +1399,9 @@ else
 
     // Active Reagents Tab state
     private string activeTab = "catalog";
+    [SupplyParameterFromQuery(Name = "tab")]
+    private string? RequestedTab { get; set; }
+    private string? previousRequestedTab;
     private DateTime activeReagentDate = DateTime.Today;
     private string activeReagentSearchTerm = "";
     private List<ActiveReagentDto> activeReagentsList = new();
@@ -1373,6 +1424,8 @@ else
     private bool showMovementsModal = false;
     private bool showReleaseLotModal = false;
     private bool showSupplierModal = false;
+    private bool showLocationsModal;
+    private bool locationQuickAdd;
     private bool isEditingSupplier = false;
     private bool selectCreatedSupplierForReagent = false;
 
@@ -1382,6 +1435,7 @@ else
     private DateTime printDateFrom = DateTime.Today.AddMonths(-1);
     private DateTime printDateTo = DateTime.Today;
     private bool printExportBusy = false;
+    private string? exportError;
 
     // Form Models
     private ReagentFormModel reagentModel = new();
@@ -1488,6 +1542,17 @@ else
         }
     }
 
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(previousRequestedTab, RequestedTab, StringComparison.Ordinal))
+        {
+            previousRequestedTab = RequestedTab;
+            activeTab = string.Equals(RequestedTab, "cocktails", StringComparison.OrdinalIgnoreCase)
+                ? "cocktails"
+                : "catalog";
+        }
+    }
+
     private async Task SetActiveTab(string tab)
     {
         activeTab = tab;
@@ -1541,18 +1606,20 @@ else
         }
     }
 
-    private async Task PrintActiveReagents()
-    {
-        if (isActiveReagentsLoading || !activeReagentsList.Any()) return;
-        var html = InventoryHelpers.BuildActiveReagentsHtml(activeReagentsList, activeReagentDate);
-        await InventoryHelpers.PrintAsync(JS, html);
-    }
+    private Task PrintActiveReagents() => ExportPdfAsync(new(InventoryPdfKind.ACTIVE_AT_DATE,AtDate:DateOnly.FromDateTime(activeReagentDate),Search:activeReagentSearchTerm));
 
     private async Task DownloadActiveReagentsCsv()
     {
-        if (isActiveReagentsLoading || !activeReagentsList.Any()) return;
-        var csv = InventoryHelpers.BuildActiveReagentsCsv(activeReagentsList);
-        await InventoryHelpers.DownloadCsvAsync(JS, csv, $"reactivos_activos_{activeReagentDate:yyyyMMdd}.csv");
+        if (printExportBusy || isActiveReagentsLoading || !activeReagentsList.Any()) return;
+        printExportBusy=true;exportError=null;
+        try
+        {
+            var csv = InventoryHelpers.BuildActiveReagentsCsv(activeReagentsList);
+            await InventoryPdfs.LogLegacyCsvAsync((await PdfAuthentication.GetAuthenticationStateAsync()).User,"ACTIVE",csv);
+            await InventoryHelpers.DownloadCsvAsync(JS, csv, $"reactivos_activos_{activeReagentDate:yyyyMMdd}.csv");
+        }
+        catch(Exception ex){ExportFailure(ex);}
+        finally{printExportBusy=false;}
     }
 
     private string currentSortColumn = "name";
@@ -1714,6 +1781,32 @@ else
         showReagentModal = true;
     }
 
+    private string? LocationName(Guid? id) => id.HasValue ? storageLocations.FirstOrDefault(l => l.Id == id.Value)?.Name : null;
+
+    private void OpenLocations(bool quickAdd)
+    {
+        if (!canRead || (quickAdd && !canCreate)) return;
+        locationQuickAdd = quickAdd;
+        showLocationsModal = true;
+    }
+
+    private void CloseLocations()
+    {
+        showLocationsModal = false;
+        locationQuickAdd = false;
+    }
+
+    private void OnLocationSaved(StorageLocation location)
+    {
+        storageLocations = storageLocations.Where(l => l.Id != location.Id).Append(location)
+            .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (locationQuickAdd)
+        {
+            reagentModel.DefaultLocationId = location.Id;
+            CloseLocations();
+        }
+    }
+
     private void OpenSupplierManager()
     {
         selectCreatedSupplierForReagent = false;
@@ -1815,6 +1908,7 @@ else
 
     private void OpenPrintExportModal(string type)
     {
+        exportError=null;
         printExportType = type;
         printDateFrom = DateTime.Today.AddMonths(-1);
         printDateTo = DateTime.Today;
@@ -1822,27 +1916,49 @@ else
         showPrintExportModal = true;
     }
 
-    private async Task ExecutePrint()
+    private Task ExecutePrint() => ExportPdfAsync(printExportType switch
     {
-        printExportBusy = true;
-        StateHasChanged();
+        "IN" => new(InventoryPdfKind.IN,From:DateOnly.FromDateTime(printDateFrom),To:DateOnly.FromDateTime(printDateTo)),
+        "OUT" => new(InventoryPdfKind.OUT,From:DateOnly.FromDateTime(printDateFrom),To:DateOnly.FromDateTime(printDateTo)),
+        "ORDER" => new(InventoryPdfKind.ORDER),
+        _ => new(InventoryPdfKind.CATALOG)
+    });
+
+    private async Task ExportPdfAsync(InventoryPdfRequest request)
+    {
+        if(printExportBusy)return;
+        printExportBusy=true;exportError=null;
         try
         {
-            var html = await BuildReportHtmlAsync();
-            await InventoryHelpers.PrintAsync(JS, html);
+            var result=await InventoryPdfs.ExportAsync((await PdfAuthentication.GetAuthenticationStateAsync()).User,request);
+            await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
         }
+        catch(Exception ex){ExportFailure(ex);}
         finally { printExportBusy = false; }
+    }
+
+    private void ExportFailure(Exception ex)
+    {
+        if(ex is DocumentWorkflowException){exportError=ex.Message;return;}
+        if(ex is UnauthorizedAccessException){exportError="Se requieren lectura e impresión vigentes de Inventario y cuenta activa/no bloqueada.";return;}
+        var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        Logger.LogError(ex,"Error exportando inventario. Incidencia {Incident}",incident);
+        exportError="No se pudo completar la exportación. Incidencia: "+incident;
     }
 
     private async Task ExecuteDownloadCsv()
     {
+        if(printExportBusy)return;
+        exportError=null;
         printExportBusy = true;
         StateHasChanged();
         try
         {
             var (csv, filename) = await BuildReportCsvAsync();
+            await InventoryPdfs.LogLegacyCsvAsync((await PdfAuthentication.GetAuthenticationStateAsync()).User,printExportType,csv);
             await InventoryHelpers.DownloadCsvAsync(JS, csv, filename);
         }
+        catch(Exception ex){ExportFailure(ex);}
         finally { printExportBusy = false; }
     }
 
@@ -2123,10 +2239,8 @@ else
                 }
             }
         }
-        catch (Exception ex)
-        {
-            lotError = SafeError(ex, "saving reagent lot");
-        }
+        catch (InventoryValidationException ex) { lotError = ex.Message; }
+        catch (Exception ex) { lotError = SafeError(ex, "saving reagent lot"); }
     }
 
     private void OnBarcodeScanned()
@@ -2375,8 +2489,8 @@ else
 
     private static string GetSupplierQualityStatusLabel(SupplierQualityStatus status) => status switch
     {
-        SupplierQualityStatus.PENDIENTE => "Pendiente de evaluación",
-        SupplierQualityStatus.APTO => "Aprobado",
+        SupplierQualityStatus.PENDIENTE => "Pendiente de cualificación por alcance",
+        SupplierQualityStatus.APTO => "Alcances evaluados conformes (consultar detalle)",
         SupplierQualityStatus.NO_APTO => "No aprobado",
         SupplierQualityStatus.EN_OBSERVACION => "Aprobado con restricciones",
         SupplierQualityStatus.EVALUACION_CADUCADA => "Reevaluar",

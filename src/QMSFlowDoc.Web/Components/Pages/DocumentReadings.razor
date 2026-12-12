@@ -1,0 +1,95 @@
+@page "/documents/readings"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject DocumentReadingService Records
+@inject DocumentReadingPdfService Reports
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<DocumentReadings> Logger
+
+<PageTitle>Lecturas documentales nominales - QMSFlowDoc</PageTitle>
+<section class="p-4">
+<a href="/documents">Volver al Gestor Documental</a> · <a href="/staff">Personal y formación</a>
+<h2 class="mt-3">Lecturas documentales nominales</h2>
+<p class="text-muted">Asignación de una versión aprobada a cada profesional y confirmación personal. No sustituye formación práctica, evaluación de competencia ni autorización técnica.</p>
+@if (error != null) { <div class="alert alert-danger" role="alert">@error</div> }
+@if (message != null) { <div class="alert alert-success" role="status">@message</div> }
+@if (access == null) { <div class="alert alert-warning">Se necesita lectura de Documentos y Lecturas documentales nominales.</div> }
+else
+{
+<fieldset disabled="@busy" class="border-0 p-0">
+<div class="d-flex gap-2 mb-3 flex-wrap"><button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar</button>@if (access.Assign) { <button class="btn btn-primary" @onclick="NewAsync">Asignar lectura</button> }@if (access.Print) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF del listado filtrado</button> }</div>
+<p>@(access.Manage ? "Gestión y consulta global habilitada por el permiso de edición de Lecturas documentales." : "Solo se muestran tus propias asignaciones; no se publican las lecturas de otros profesionales.") No se envían avisos por correo automáticamente.</p>
+@if (StaffId.HasValue) { <p>Vista del expediente de Personal seleccionado. <a href="/documents/readings">Quitar filtro de persona</a></p> }
+@if (assigning)
+{
+<div class="card p-3 mb-4"><h4>Nueva asignación nominal</h4><label class="form-label" for="reading-source">Versión aprobada actual y con revisión vigente</label><select id="reading-source" class="form-select mb-3" @bind="versionId"><option value="@Guid.Empty">Seleccione versión</option>@foreach (var s in sources) { <option value="@s.Id">@s.Label</option> }</select>
+<label for="reading-due" class="form-label">Plazo de lectura</label><input id="reading-due" type="date" class="form-control mb-3" @bind="dueOn" />
+<label for="reading-instructions" class="form-label">Motivo, alcance e instrucciones (sin datos clínicos)</label><textarea id="reading-instructions" class="form-control mb-3" maxlength="4000" @bind="instructions"></textarea>
+<p>Profesionales activos vinculados a una cuenta. La selección representa el alcance que decide el responsable; no calcula automáticamente a quién aplica cada PNT.</p>
+<div class="border rounded p-2 mb-3" style="max-height:240px;overflow:auto">@foreach (var person in readers) { <label class="d-block"><input type="checkbox" class="form-check-input me-2" checked="@selectedReaders.Contains(person.Id)" @onchange="e => Toggle(person.Id, e.Value is true)" />@person.Label</label> }</div>
+<div><button class="btn btn-primary me-2" @onclick="AssignAsync">Crear asignaciones</button><button class="btn btn-light" @onclick="() => assigning = false">Cancelar formulario</button></div></div>
+}
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="reading-search" class="form-label">Buscar por documento, persona o registro</label><input id="reading-search" class="form-control" @bind="search" @bind:event="oninput" /></div><div class="col-md-4"><label for="reading-filter" class="form-label">Mostrar</label><select id="reading-filter" class="form-select" @bind="filter"><option value="open">Pendientes y dudas</option><option value="late">Plazo vencido</option><option value="ack">Confirmadas</option><option value="all">Todas, incluidas canceladas</option></select></div></div>
+<p class="small">En la selección actual: @Filtered.Count() registros; @Filtered.Count(r => r.Record.Status == DocumentReadingStatus.PENDING) pendientes; @Filtered.Count(r => r.Record.Status == DocumentReadingStatus.CLARIFICATION) con dudas; @Filtered.Count(r => r.Record.Status == DocumentReadingStatus.ACKNOWLEDGED) confirmados. Son recuentos de asignaciones, no de cobertura total de personal.</p>
+<div class="table-responsive border rounded mb-4" style="max-height:380px;overflow:auto"><table class="table table-hover mb-0"><thead class="table-light" style="position:sticky;top:0"><tr><th>Documento / registro</th><th>Profesional</th><th>Estado / plazo</th><th></th></tr></thead><tbody>@foreach (var item in Filtered) { <tr><td>@item.Record.SourceLabel<br /><small>@item.Record.RecordNumber</small></td><td>@item.Record.ReaderName</td><td>@DocumentReadingService.Status(item.Record.Status)<br />@item.Record.DueOn.ToString("dd/MM/yyyy")@if (item.SourceWarning != null || !item.ReaderActive) { <span class="badge bg-warning text-dark ms-2">Revisar asignación/fuente</span> }</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(item.Record.Id)">Ver ficha</button></td></tr> }</tbody></table></div>
+@if (selected is { } current)
+{
+var r = current.Record;
+<div class="card p-3"><h4>@r.RecordNumber · @r.ReaderName</h4><p>@r.SourceLabel</p><p>@DocumentReadingService.Status(r.Status) · Plazo: @r.DueOn.ToString("dd/MM/yyyy")</p><p style="white-space:pre-wrap">@DocumentReadingPdfService.FollowUp(current)</p><p>Asignado por @r.AssignedByName · @r.AssignedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p><p style="white-space:pre-wrap">@r.Instructions</p>
+@if (r.PreparationPublicationId.HasValue) { <div class="alert alert-warning">Lectura previa de una versión preparada: al asignarla NO estaba vigente. Confirmarla no autoriza usarla como PNT. Consulte el estado operativo en el Gestor.</div> }
+<details class="mb-3"><summary>Fuente exacta conservada y huella</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">@r.SourceSnapshot</pre><p style="overflow-wrap:anywhere">@r.SourceFingerprint</p></details>
+<div class="d-flex gap-2 mb-3">@if (current.SourceWarning == null) { <a class="btn btn-outline-primary" href="@("/api/document-readings/" + r.Id + "/view")" target="_blank" rel="noopener">Consultar PDF asignado</a> }@if (access.Print) { <button class="btn btn-outline-secondary" @onclick="ExportRecordAsync">PDF de constancia e historial</button> }</div>
+@if (r.AcknowledgedAt.HasValue) { <p>Confirmación personal: @r.AcknowledgedAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p><p style="white-space:pre-wrap">@r.Acknowledgement</p> }
+@if (r.Status is DocumentReadingStatus.PENDING or DocumentReadingStatus.CLARIFICATION)
+{
+<label for="reading-notes" class="form-label">Declaración, duda, respuesta o motivo</label><textarea id="reading-notes" class="form-control mb-3" maxlength="4000" @bind="notes"></textarea>
+<label for="reading-password" class="form-label">Contraseña del usuario actualmente conectado</label><input id="reading-password" type="password" class="form-control mb-3" autocomplete="current-password" @bind="password" @bind:event="oninput" />
+@if (r.ReaderUserId == access.Actor.UserId && r.Status == DocumentReadingStatus.PENDING && current.SourceWarning == null && current.ReaderActive)
+{
+<label class="d-block mb-3"><input type="checkbox" class="form-check-input me-2" @bind="declaration" />He consultado y comprendido la versión exacta indicada y sus instrucciones; no tengo dudas pendientes. Esta declaración no me autoriza por sí sola a realizar técnicas.</label>
+<button class="btn btn-success me-2" @onclick='() => DecideAsync("ACKNOWLEDGE_READING")'>Confirmar mi lectura</button><button class="btn btn-outline-warning me-2" @onclick='() => DecideAsync("ASK_CLARIFICATION")'>Registrar duda; no confirmar</button>
+}
+@if (access.Manage) { @if (r.Status == DocumentReadingStatus.CLARIFICATION) { <button class="btn btn-outline-primary me-2" @onclick='() => DecideAsync("RESOLVE_CLARIFICATION")'>Responder y devolver a pendiente</button> }<button class="btn btn-outline-danger" @onclick='() => DecideAsync("CANCEL_READING")'>Cancelar asignación con motivo</button> }
+}
+<h5 class="mt-4">Historial conservado</h5>@foreach (var action in r.Actions.OrderByDescending(a => a.At)) { <div class="border rounded p-2 mb-2"><strong>@action.Action</strong> · @action.UserName · @action.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<p class="mb-0" style="white-space:pre-wrap">@action.Notes</p></div> }
+</div>
+}
+</fieldset>
+}
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "staff")] public Guid? StaffId { get; set; }
+    private DocumentReadingAccess? access;
+    private List<DocumentReadingView> records = new();
+    private List<DocumentReviewOption> sources = new();
+    private List<DocumentReaderOption> readers = new();
+    private DocumentReadingView? selected;
+    private readonly HashSet<Guid> selectedReaders = new();
+    private Guid versionId;
+    private DateTime dueOn = DateTime.Today.AddDays(14);
+    private string search = "", filter = "open", instructions = "", notes = "";
+    private string? error, message, password;
+    private bool busy, assigning, declaration;
+    private IEnumerable<DocumentReadingView> Filtered => records.Where(i => (!StaffId.HasValue || i.Record.StaffProfileId == StaffId) && (filter == "all" || filter == "ack" && i.Record.Status == DocumentReadingStatus.ACKNOWLEDGED || filter == "open" && IsOpen(i) || filter == "late" && IsOpen(i) && i.Record.DueOn < DateTime.Today) && (search == "" || (i.Record.SourceLabel + " " + i.Record.ReaderName + " " + i.Record.RecordNumber).Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+    private static bool IsOpen(DocumentReadingView i) => i.Record.Status is DocumentReadingStatus.PENDING or DocumentReadingStatus.CLARIFICATION;
+    protected override Task OnInitializedAsync() => RunAsync(() => ReloadAsync());
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null) { var u = await UserAsync(); access = await Records.AccessAsync(u); if (access == null) { records.Clear(); selected = null; assigning = false; return; } records = await Records.ListAsync(u); selected = id.HasValue ? records.SingleOrDefault(i => i.Record.Id == id) : null; }
+    private Task RefreshAsync() => RunAsync(() => ReloadAsync(selected?.Record.Id));
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); notes = ""; password = null; declaration = false; });
+    private Task NewAsync() => RunAsync(async () => { var u = await UserAsync(); sources = await Records.SourcesAsync(u); readers = await Records.ReadersAsync(u); selectedReaders.Clear(); versionId = Guid.Empty; dueOn = DateTime.Today.AddDays(14); instructions = ""; assigning = true; });
+    private void Toggle(Guid id, bool value) { if (value) selectedReaders.Add(id); else selectedReaders.Remove(id); }
+    private Task AssignAsync() => RunAsync(async () => { var ids = await Records.AssignAsync(await UserAsync(), versionId, selectedReaders.ToList(), dueOn, instructions); assigning = false; filter = "open"; await ReloadAsync(ids.FirstOrDefault()); message = "Asignaciones creadas. No se han confirmado lecturas ni enviado correos."; });
+    private Task DecideAsync(string operation) => RunAsync(async () => { if (selected == null) return; var id = selected.Record.Id; try { await Records.DecideAsync(await UserAsync(), id, selected.Record.RevisionToken, operation, notes, password ?? "", declaration); filter = "all"; message = "Actuación registrada sin sustituir el historial anterior."; } finally { password = null; declaration = false; await ReloadAsync(id); } });
+    private Task ExportRecordAsync() => RunAsync(async () => { if (selected == null) return; var u = await UserAsync(); var r = await Records.GetAsync(u, selected.Record.Id, true); var bytes = Reports.Record(r, await Records.LaboratoryAsync()); await DownloadAsync(u, r.Record.Id, r.Record.RecordNumber, bytes); });
+    private Task ExportListAsync() => RunAsync(async () => { var u = await UserAsync(); await ReloadAsync(selected?.Record.Id); if (access?.Print != true) throw new UnauthorizedAccessException(); var bytes = Reports.List(Filtered.ToList(), await Records.LaboratoryAsync(), $"Mostrar: {filter}; búsqueda: {search}; expediente de Personal: {StaffId}"); await DownloadAsync(u, null, "Lecturas_nominales", bytes); });
+    private async Task DownloadAsync(ClaimsPrincipal u, Guid? id, string name, byte[] bytes) { await Records.LogExportAsync(u, id, bytes); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), name + ".pdf", "application/pdf"); }
+    private async Task RunAsync(Func<Task> action) { if (busy) return; busy = true; error = message = null; try { await action(); } catch (DocumentWorkflowException ex) { error = ex.Message; } catch (UnauthorizedAccessException) { error = "No tiene permiso para consultar o modificar ese registro."; } catch (DbUpdateConcurrencyException) { error = "El registro ha cambiado. Actualice la ficha antes de decidir."; } catch (Exception ex) { var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Error de lectura documental. Incidencia {Incident}", incident); error = "No se pudo completar la operación. Incidencia: " + incident; } finally { busy = false; } }
+}

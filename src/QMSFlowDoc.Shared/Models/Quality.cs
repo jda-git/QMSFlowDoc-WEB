@@ -75,6 +75,7 @@ public class CapaAction
     public DateTime? CompletedAt { get; set; }
     public string? EffectivenessCheck { get; set; }
     public CAPAStatus Status { get; set; } = CAPAStatus.OPEN;
+    public bool HasControlledPlan { get; set; }
 }
 
 // === Quejas y Reclamaciones (ISO 15189 §7.7) ===

@@ -15,6 +15,9 @@
 @inject IPermissionService PermissionService
 @inject IUserService UserService
 @inject ILogger<Documents> Logger
+@using QMSFlowDoc.Web.Services
+@inject DocumentReviewService ReviewRecords
+@inject DocumentCataloguePdfExportService CatalogueReports
 
 <PageTitle>Gestor Documental - QMSFlowDoc</PageTitle>
 
@@ -36,6 +39,12 @@ else
         <div>
             <h1 class="h3 fw-bold text-dark mb-1"><i class="bi bi-folder2-open text-primary me-2"></i>Gestor Documental</h1>
             <p class="text-muted mb-0">Control de calidad y cumplimiento ISO 15189 para documentos de laboratorio</p>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/controlled-copies">Control documental · Copias controladas</a>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/reviews">Control documental · Revisión y aprobación</a>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/readings">Lecturas nominales</a>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/publications">Publicación programada · Iniciales y sucesoras</a>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/external">Catálogo de documentos externos</a>
+            <a class="btn btn-outline-primary btn-sm mt-2" href="/documents/retention">Conservación, custodia y disposición</a>
         </div>
         <div>
             @if (canCreate)
@@ -132,6 +141,17 @@ else
                     </div>
                 </div>
 
+                @if (canPrint)
+                {
+                    <div class="mb-3">
+                        <button class="btn btn-outline-primary btn-sm" disabled="@cataloguePdfBusy" @onclick="() => DownloadCataloguePdf(null)">PDF del listado filtrado</button>
+                        <small class="text-muted d-block mt-1">Metadatos del catálogo, ordenados por código. No incluye el archivo del documento.</small>
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(cataloguePdfMessage))
+                {
+                    <div role="status" class="alert @(cataloguePdfError ? "alert-danger" : "alert-info")">@cataloguePdfMessage</div>
+                }
                 <!-- Documents Table -->
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
@@ -185,7 +205,7 @@ else
                                         <td class="fw-semibold">@doc.Title</td>
                                         <td><span class="badge bg-light text-secondary border">@doc.TypeName</span></td>
                                         <td><span class="badge @GetStatusBadgeClass(doc.Status)">@GetStatusText(doc.Status)</span></td>
-                                        <td class="font-monospace">@((doc.CurrentVersionLabel ?? string.Empty).StartsWith("v", StringComparison.OrdinalIgnoreCase) ? doc.CurrentVersionLabel : "v" + doc.CurrentVersionLabel)</td>
+                                        <td class="font-monospace">@(string.IsNullOrWhiteSpace(doc.CurrentVersionLabel) ? "Sin versión actual" : doc.CurrentVersionLabel.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? doc.CurrentVersionLabel : "v" + doc.CurrentVersionLabel)</td>
                                         <td>
                                             <span class="badge @(doc.NextReviewDisplay == "VENCIDO" ? "bg-danger text-white" : "bg-light text-dark border")">
                                                 @doc.NextReviewDisplay
@@ -201,6 +221,7 @@ else
                                                 }
                                                 @if (canPrint)
                                                 {
+                                                    <button class="btn btn-white btn-sm px-2" disabled="@cataloguePdfBusy" @onclick="() => DownloadCataloguePdf(doc.Id)" title="Ficha PDF de metadatos, no archivo del documento">Ficha PDF</button>
                                                     <a href="/api/documents/@(doc.Id)/print" target="_blank" class="btn btn-white btn-sm px-2.5" title="Imprimir/Exportar Copia">
                                                         <i class="bi bi-printer-fill text-secondary"></i>
                                                     </a>
@@ -281,9 +302,9 @@ else
                             </button>
                         }
 
-                        <button class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" @onclick="() => OpenAddVersionModal()">
-                            <i class="bi bi-cloud-upload me-1"></i> Nueva Versión
-                        </button>
+                        @if (selectedDocument.Status == DocumentStatus.APPROVED) { <a class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" href="@("/documents/publications?document=" + selectedDocument.Id)">Preparar sucesora sin retirar vigente</a> }
+                        else { <button class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" @onclick="() => OpenAddVersionModal()"><i class="bi bi-cloud-upload me-1"></i> Nueva Versión</button> }
+                        @if (selectedDocument.Status is DocumentStatus.DRAFT or DocumentStatus.REVIEW) { <a class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" href="@("/documents/publications?document=" + selectedDocument.Id)">Programar publicación inicial</a> }
                         <button class="btn btn-outline-secondary btn-sm fw-bold px-3 py-2" @onclick="() => OpenEditMetadataModal()">
                             <i class="bi bi-pencil me-1"></i> Editar Metadatos
                         </button>
@@ -318,6 +339,7 @@ else
                         @if (selectedDocument.Status == DocumentStatus.APPROVED)
                         {
                             var currentVer = selectedDocument.Versions.FirstOrDefault(v => v.IsCurrent);
+                            @if (currentVer?.UrgentValidUntil is { } urgentUntil) { <div class="alert alert-warning mt-2">@(urgentUntil.Date < DateTime.Today ? "NO USAR: vigencia urgente vencida" : "Versión urgente temporal") hasta @urgentUntil.ToString("dd/MM/yyyy"). <a href="@("/documents/publications?document=" + selectedDocument.Id)">Consultar regularización</a></div> }
                             if (currentVer != null && currentVer.ApprovedByUserId.HasValue)
                             {
                                 var approverName = userNames.GetValueOrDefault(currentVer.ApprovedByUserId.Value) ?? "Aprobador";
@@ -362,6 +384,7 @@ else
                                                 {
                                                     <span class="badge bg-success-light text-success ms-1 small">Actual</span>
                                                 }
+                                                @if (ver.IsCandidate) { <span class="badge bg-warning text-dark ms-1">Sucesora NO VIGENTE</span> }
                                             </td>
                                             <td class="text-truncate" style="max-width: 150px;" title="@ver.FileName">@ver.FileName</td>
                                             <td class="small">@ver.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
@@ -671,8 +694,9 @@ else
                 <div class="card-body p-4">
                     <div class="alert alert-success-light text-success border border-success border-opacity-25 rounded-3 p-3 mb-4 text-center">
                         <i class="bi bi-award fs-1"></i>
-                        <h6 class="fw-bold mt-2">Cumplimiento Requisito ISO 15189</h6>
-                        <p class="small mb-0">Esta acción cambiará el estado del documento a <strong>APROBADO</strong>. Se aplicará automáticamente la marca de agua y firma electrónica en el control de vigencia.</p>
+                        <h6 class="fw-bold mt-2">Decisión de aprobación documental</h6>
+                        <p class="small mb-0">Esta acción aprobará la versión con entrada en vigor inmediata. Requiere control previo y revisiones técnica y de Calidad conformes. Se registran usuario, fecha y decisión; la contraseña no genera una firma digital cualificada ni acredita por sí sola conformidad ISO.</p>
+                        @if (selectedDocument != null) { <a class="btn btn-outline-success btn-sm mt-2" href="@("/documents/reviews?document=" + selectedDocument.Id)">Abrir control previo de este documento</a> }
                     </div>
 
                     <div class="mb-3">
@@ -805,6 +829,29 @@ else
 </style>
 
 @code {
+    private bool cataloguePdfBusy, cataloguePdfError;
+    private string cataloguePdfMessage = string.Empty;
+    private async Task DownloadCataloguePdf(Guid? documentId)
+    {
+        if (cataloguePdfBusy) return;
+        cataloguePdfBusy = true; cataloguePdfMessage = string.Empty; cataloguePdfError = false;
+        try
+        {
+            var principal = AuthStateTask is null ? new System.Security.Claims.ClaimsPrincipal() : (await AuthStateTask).User;
+            var result = await CatalogueReports.ExportAsync(principal, documentId.HasValue ? null : new DocumentCataloguePdfFilter(selectedFolderId, searchTerm, includeObsolete), documentId);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            cataloguePdfMessage = "PDF de metadatos generado. No se ha modificado el documento ni su aprobación.";
+        }
+        catch (DocumentWorkflowException ex) { cataloguePdfError = true; cataloguePdfMessage = ex.Message; }
+        catch (UnauthorizedAccessException) { cataloguePdfError = true; cataloguePdfMessage = "No dispone de lectura e impresión vigentes del Gestor Documental, o la cuenta no está disponible."; }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al generar PDF del catálogo documental", incident);
+            cataloguePdfError = true; cataloguePdfMessage = $"No se ha podido generar el PDF. Incidencia: {incident}.";
+        }
+        finally { cataloguePdfBusy = false; }
+    }
     private bool isAdmin = false;
     private bool canRead = false;
     private bool canCreate = false;
@@ -850,6 +897,7 @@ else
     [CascadingParameter]
     private Task<AuthenticationState>? AuthStateTask { get; set; }
     private Guid? currentUserId = null;
+    private Guid? approveExpectedVersion, approveControlRevision;
     private string currentUsername = "Usuario Web";
 
     // Filters and Sorting logic
@@ -1409,12 +1457,24 @@ else
     }
 
     // APPROVAL WORKFLOW
-    private void OpenApproveModal()
+    private async Task OpenApproveModal()
     {
         approveComments = string.Empty;
         approvePassword = string.Empty;
         approveError = string.Empty;
         showApproveModal = true;
+        approveExpectedVersion = selectedDocument?.Versions.FirstOrDefault(v => v.IsCurrent)?.Id;
+        approveControlRevision = null;
+        if (approveExpectedVersion.HasValue && AuthStateTask != null)
+        {
+            try
+            {
+                approveControlRevision = await ReviewRecords.ReadyTokenAsync((await AuthStateTask).User, approveExpectedVersion.Value);
+                if (!approveControlRevision.HasValue) approveError = "Complete el control previo y las revisiones técnica y de Calidad desde el enlace superior antes de aprobar esta versión.";
+            }
+            catch (UnauthorizedAccessException) { approveError = "Necesita permiso de consulta de Revisión Documental para revisar el control previo."; }
+            catch (Exception ex) { approveError = SafeError(ex, "loading approval control"); }
+        }
     }
 
     private async Task ApproveDocument()
@@ -1444,7 +1504,7 @@ else
                 approveComments.Trim(), 
                 currentUserId, 
                 currentUsername,
-                approvePassword);
+                approvePassword, approveExpectedVersion, approveControlRevision);
 
             if (success)
             {
@@ -1461,6 +1521,7 @@ else
         {
             approveError = SafeError(ex, "approving document");
         }
+        finally { approvePassword = string.Empty; }
     }
 
     private void OpenTransitionModal(DocumentStatus status)
@@ -1567,6 +1628,7 @@ else
 
     private string SafeError(Exception exception, string operation)
     {
+        if (exception is DocumentWorkflowException validation) return validation.Message;
         var incidentId = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         Logger.LogError(exception, "Document error while {Operation}. IncidentId: {IncidentId}", operation, incidentId);
         return $"No se ha podido completar la operación. Indique la incidencia {incidentId} al administrador.";

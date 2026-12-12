@@ -23,6 +23,9 @@
 @inject IJSRuntime JS
 @inject IPermissionService PermissionService
 @inject ILogger<Quality> Logger
+@inject QMSFlowDoc.Web.Services.QualityPdfExportService QualityPdf
+@inject QMSFlowDoc.Web.Services.ComplaintPdfExportService ComplaintPdf
+@using QMSFlowDoc.Web.Services
 
 
 <PageTitle>No Conformidades y Calidad — QMSFlowDoc</PageTitle>
@@ -47,6 +50,7 @@ else
             <p class="text-muted mb-0">Gestión de no conformidades, acciones CAPA y quejas/reclamaciones (ISO 15189 §8.7)</p>
         </div>
         <div class="d-flex gap-2">
+            <a class="btn btn-outline-primary" href="/quality/capa-plans">Plazos, ejecución y eficacia CAPA</a>
             @if (canCreate)
             {
                 <button class="btn btn-premium px-4" @onclick="OpenCreateNCModal">
@@ -121,6 +125,14 @@ else
     <!-- NC Tab -->
     @if (activeTab == "nc")
     {
+        @if (canPrint)
+        {
+            <button class="btn btn-outline-primary mb-3" disabled="@pdfBusy" @onclick="ExportNCListPdf">PDF del listado filtrado</button>
+        }
+        @if (!string.IsNullOrEmpty(pdfError))
+        {
+            <div class="alert alert-danger" role="alert">@pdfError</div>
+        }
         <!-- Search & Filters -->
         <div class="card border-0 shadow-sm rounded-4 mb-4">
             <div class="card-body p-3">
@@ -254,6 +266,11 @@ else
     <!-- Complaints Tab -->
     @if (activeTab == "complaints")
     {
+        @if (canPrint)
+        {
+            <button class="btn btn-outline-primary mb-3" disabled="@pdfBusy" @onclick="ExportComplaintListPdf">PDF del listado de quejas filtrado</button>
+        }
+        @if (!string.IsNullOrEmpty(pdfError)) { <div class="alert alert-danger" role="alert">@pdfError</div> }
         <div class="d-flex justify-content-between align-items-center mb-3">
             <div class="input-group" style="max-width: 400px;">
                 <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
@@ -339,6 +356,28 @@ else
                     <button type="button" class="btn-close btn-close-white" @onclick="CloseNCDetail"></button>
                 </div>
                 <div class="modal-body p-4">
+                    @if (canPrint)
+                    {
+                        <div class="mb-3">
+                            <button class="btn btn-outline-primary" disabled="@pdfBusy" @onclick="ExportNCDossierPdf">PDF del expediente y CAPA</button>
+                            <button class="btn btn-outline-secondary ms-2" disabled="@pdfBusy" @onclick="LoadCapaPdfOptions">Seleccionar CAPA para PDF (incluye históricas)</button>
+                        </div>
+                        @if (capaPdfOptions != null)
+                        {
+                            <div class="input-group mb-3">
+                                <select class="form-select" @bind="capaPdfId" aria-label="CAPA para exportar en PDF">
+                                    <option value="">Seleccione una CAPA</option>
+                                    @foreach (var option in capaPdfOptions)
+                                    {
+                                        <option value="@option.Id">@option.Label</option>
+                                    }
+                                </select>
+                                <button class="btn btn-outline-primary" disabled="@(pdfBusy || !capaPdfId.HasValue)" @onclick="ExportSelectedCapaPdf">Descargar CAPA</button>
+                            </div>
+                            @if (capaPdfOptions.Count == 0) { <p class="text-muted">No constan CAPA para esta no conformidad.</p> }
+                        }
+                    }
+                    @if (!string.IsNullOrEmpty(pdfError)) { <div class="alert alert-danger" role="alert">@pdfError</div> }
                     @if (!string.IsNullOrEmpty(ncErrorMessage))
                     {
                         <div class="alert alert-danger mb-4 rounded-3 shadow-sm border border-danger border-opacity-25">
@@ -482,13 +521,19 @@ else
                                             </span>
                                             <span class="badge rounded-pill @GetCAPAStatusBadge(capa.Status)">@GetCAPAStatusLabel(capa.Status)</span>
                                                                      <div class="d-flex gap-1">
-                                            @if (canEdit && capa.Status == CAPAStatus.OPEN)
+                                            @if (canPrint)
+                                            {
+                                                <button class="btn btn-sm btn-outline-secondary" disabled="@pdfBusy" title="PDF de esta CAPA" @onclick="() => ExportCapaPdf(capa.Id)">PDF</button>
+                                            }
+                                            <a class="btn btn-sm btn-outline-primary" href="@("/quality/capa-plans?action="+capa.Id)">Plan, ejecución y eficacia</a>
+                                            @if(capa.HasControlledPlan){<span class="badge bg-secondary">Historial controlado; use conciliación</span>}
+                                            @if (canEdit && !capa.HasControlledPlan && capa.Status == CAPAStatus.OPEN)
                                             {
                                                 <button class="btn btn-sm btn-outline-success rounded-pill px-2" title="Completar" @onclick="() => CompleteCAPAAction(capa.Id)">
                                                     <i class="bi bi-check-lg"></i>
                                                 </button>
                                             }
-                                            @if (isQualityManagerOrAdmin && capa.Status == CAPAStatus.DONE)
+                                            @if (isQualityManagerOrAdmin && !capa.HasControlledPlan && capa.Status == CAPAStatus.DONE)
                                             {
                                                 <button class="btn btn-sm btn-outline-primary rounded-pill px-2" title="Verificar Eficacia" @onclick="() => OpenVerifyCAPAModal(capa.Id)">
                                                     <i class="bi bi-shield-check"></i>
@@ -565,6 +610,26 @@ else
                     <button type="button" class="btn-close btn-close-white" @onclick="CloseComplaintDetail"></button>
                 </div>
                 <div class="modal-body p-4">
+                    @if (canPrint)
+                    {
+                        <button class="btn btn-outline-primary mb-3" disabled="@pdfBusy" @onclick="ExportComplaintDossierPdf">PDF del expediente de queja</button>
+                        @if (selectedComplaint.Actions.Any())
+                        {
+                            <label class="form-label d-block" for="complaint-action-pdf">Ficha PDF de una acción estructurada</label>
+                            <div class="input-group mb-3">
+                                <select id="complaint-action-pdf" class="form-select" @bind="complaintPdfActionId">
+                                    <option value="">Seleccione una acción</option>
+                                    @foreach (var action in selectedComplaint.Actions.OrderBy(a => a.Id))
+                                    {
+                                        <option value="@action.Id">@action.ActionType · @action.Status · @action.Id · @(action.Description.Length > 80 ? action.Description[..80] + "…" : action.Description)</option>
+                                    }
+                                </select>
+                                <button class="btn btn-outline-primary" disabled="@(pdfBusy || !complaintPdfActionId.HasValue)" @onclick="ExportComplaintActionPdf">Descargar acción</button>
+                            </div>
+                        }
+                        else { <p class="text-muted small">No constan acciones estructuradas en esta queja. Las medidas en texto libre se incluyen en el expediente PDF.</p> }
+                    }
+                    @if (!string.IsNullOrEmpty(pdfError)) { <div class="alert alert-danger" role="alert">@pdfError</div> }
                     @if (!string.IsNullOrEmpty(ncErrorMessage))
                     {
                         <div class="alert alert-danger mb-4 rounded-3 shadow-sm border border-danger border-opacity-25">
@@ -984,6 +1049,69 @@ else
 </style>
 
 @code {
+    private bool pdfBusy;
+    private string? pdfError;
+    private List<QualityCapaPdfOption>? capaPdfOptions;
+    private Guid? capaPdfId;
+    private Guid? capaPdfNCId;
+    private Guid? complaintPdfActionId;
+
+    private Task ExportComplaintListPdf() => ExportComplaintPdf(new(ComplaintPdfKind.LIST, Search: complaintSearchTerm));
+    private Task ExportComplaintDossierPdf() => selectedComplaint == null ? Task.CompletedTask : ExportComplaintPdf(new(ComplaintPdfKind.DOSSIER, selectedComplaint.Id));
+    private Task ExportComplaintActionPdf() => selectedComplaint == null || !complaintPdfActionId.HasValue ? Task.CompletedTask : ExportComplaintPdf(new(ComplaintPdfKind.ACTION, selectedComplaint.Id, complaintPdfActionId));
+    private async Task ExportComplaintPdf(ComplaintPdfRequest request)
+    {
+        if (pdfBusy || AuthStateTask == null) return;
+        pdfBusy = true; pdfError = null;
+        try
+        {
+            var result = await ComplaintPdf.ExportAsync((await AuthStateTask).User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+        }
+        catch (Exception ex) { PdfFailure(ex); }
+        finally { pdfBusy = false; }
+    }
+
+    private Task ExportNCListPdf() => ExportQualityPdf(new(QualityPdfKind.NC_LIST, Search: ncSearchTerm, Status: ncStatusFilter, Severity: ncSeverityFilter));
+    private Task ExportNCDossierPdf() => selectedNC == null ? Task.CompletedTask : ExportQualityPdf(new(QualityPdfKind.NC_DOSSIER, selectedNC.Id));
+    private Task ExportCapaPdf(Guid id) => selectedNC == null ? Task.CompletedTask : ExportQualityPdf(new(QualityPdfKind.CAPA_RECORD, selectedNC.Id, id));
+    private Task ExportSelectedCapaPdf() => selectedNC == null || selectedNC.Id != capaPdfNCId || !capaPdfId.HasValue ? Task.CompletedTask : ExportCapaPdf(capaPdfId.Value);
+    private void ClearPdfSelection() { capaPdfOptions = null; capaPdfId = null; capaPdfNCId = null; pdfError = null; }
+    private async Task LoadCapaPdfOptions()
+    {
+        if (pdfBusy || selectedNC == null || AuthStateTask == null) return;
+        var id = selectedNC.Id; pdfBusy = true; pdfError = null;
+        try
+        {
+            var options = await QualityPdf.ListCapaAsync((await AuthStateTask).User, id);
+            if (selectedNC?.Id == id) { capaPdfOptions = options; capaPdfId = null; capaPdfNCId = id; }
+        }
+        catch (Exception ex) { PdfFailure(ex); }
+        finally { pdfBusy = false; }
+    }
+    private async Task ExportQualityPdf(QualityPdfRequest request)
+    {
+        if (pdfBusy || AuthStateTask == null) return;
+        pdfBusy = true; pdfError = null;
+        try
+        {
+            var result = await QualityPdf.ExportAsync((await AuthStateTask).User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+        }
+        catch (Exception ex) { PdfFailure(ex); }
+        finally { pdfBusy = false; }
+    }
+    private void PdfFailure(Exception ex)
+    {
+        if (ex is QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException) pdfError = ex.Message;
+        else if (ex is UnauthorizedAccessException) pdfError = "No dispone de permisos vigentes o su cuenta no está disponible. Vuelva a identificarse.";
+        else
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al exportar registros de Calidad", incident);
+            pdfError = $"No se pudo generar o descargar el PDF. Incidencia: {incident}.";
+        }
+    }
     private string activeTab = "nc";
     private string ncSearchTerm = string.Empty;
     private string ncStatusFilter = string.Empty;
@@ -1081,6 +1209,7 @@ else
     // ── NC CRUD ──
     private async Task SelectNC(Guid id)
     {
+        ClearPdfSelection();
         ncErrorMessage = null;
         ncClosePassword = null;
         selectedNC = await QualityService.GetNCByIdAsync(id);
@@ -1089,7 +1218,7 @@ else
             await LoadNCVisibleHistory(selectedNC);
         }
     }
-    private void CloseNCDetail() { selectedNC = null; selectedHistory.Clear(); ncErrorMessage = null; ncClosePassword = null; }
+    private void CloseNCDetail() { selectedNC = null; selectedHistory.Clear(); ncErrorMessage = null; ncClosePassword = null; ClearPdfSelection(); }
 
     private async Task LoadNCVisibleHistory(Nonconformity nc)
     {
@@ -1247,15 +1376,18 @@ else
     private async Task SaveCAPAEffectiveness()
     {
         if (string.IsNullOrWhiteSpace(effectivenessText)) return;
-
-        await QualityService.CompleteCAPAAsync(completingCapaId, effectivenessText, currentUserId, currentUserName);
-        showEffectivenessModal = false;
-        if (selectedNC != null)
+        try
         {
-            selectedNC = await QualityService.GetNCByIdAsync(selectedNC.Id);
-            if (selectedNC != null) await LoadNCVisibleHistory(selectedNC);
+            await QualityService.CompleteCAPAAsync(completingCapaId, effectivenessText, currentUserId, currentUserName);
+            showEffectivenessModal = false;
+            if (selectedNC != null)
+            {
+                selectedNC = await QualityService.GetNCByIdAsync(selectedNC.Id);
+                if (selectedNC != null) await LoadNCVisibleHistory(selectedNC);
+            }
+            await LoadData();
         }
-        await LoadData();
+        catch(Exception ex){showEffectivenessModal=false;ncErrorMessage=SafeError(ex,"completing corrective action");}
     }
 
     private async Task DeleteCAPAAction(Guid capaId)
@@ -1272,12 +1404,13 @@ else
     // ── Complaint CRUD ──
     private async Task SelectComplaint(Guid id)
     {
+        complaintPdfActionId = null; pdfError = null;
         ncErrorMessage = null;
         complaintClosePassword = null;
         selectedComplaint = await QualityService.GetComplaintByIdAsync(id);
         await LoadVisibleHistory("Complaint", id);
     }
-    private void CloseComplaintDetail() { selectedComplaint = null; selectedHistory.Clear(); ncErrorMessage = null; complaintClosePassword = null; }
+    private void CloseComplaintDetail() { selectedComplaint = null; selectedHistory.Clear(); ncErrorMessage = null; complaintClosePassword = null; complaintPdfActionId = null; pdfError = null; }
 
     private void OpenCreateComplaintModal()
     {

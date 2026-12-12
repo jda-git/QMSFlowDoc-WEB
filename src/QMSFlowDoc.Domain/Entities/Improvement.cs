@@ -241,3 +241,72 @@ public class ContingencyPlan
     public DateTime? LastReviewDate { get; set; }
     public ContingencyStatus Status { get; set; } = ContingencyStatus.DRAFT;
 }
+
+// === Registros operativos de contingencia (ISO 15189 §7.8) ===
+// Estos registros no deben contener identificadores directos de pacientes. La
+// trazabilidad clínica detallada permanece en el LIS/HCE; aquí se guarda la
+// referencia seudonimizada necesaria para gobernar el episodio de calidad.
+public enum ContingencyIncidentStatus { ACTIVE, CLOSED, CANCELLED }
+
+public class ContingencyIncident
+{
+    public Guid Id { get; set; }
+    public string RegisterCode { get; set; } = "REG-CIT-GEN-008-01";
+    public string IncidentNumber { get; set; } = string.Empty;
+    public DateTime ActivatedAt { get; set; } = DateTime.UtcNow;
+    public string Level { get; set; } = "Moderado";
+    public string Cause { get; set; } = string.Empty;
+    public string AffectedSystems { get; set; } = string.Empty;
+    public string AffectedScope { get; set; } = string.Empty;
+    public string ResponsiblePerson { get; set; } = string.Empty;
+    public string? Communications { get; set; }
+    public DateTime? NextReviewAt { get; set; }
+    public ContingencyIncidentStatus Status { get; set; } = ContingencyIncidentStatus.ACTIVE;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string CreatedByName { get; set; } = string.Empty;
+    public string TemplateVersion { get; set; } = "1.0";
+    public Guid RevisionToken { get; set; } = Guid.NewGuid();
+    public DateTime? ClosedAt { get; set; }
+    public Guid? ClosedByUserId { get; set; }
+    public string? ClosedByName { get; set; }
+    public string? ClosureSummary { get; set; }
+    public string? ReconciliationSummary { get; set; }
+    public string? EffectivenessReview { get; set; }
+    public Guid? EvidenceDocumentId { get; set; }
+    public Document? EvidenceDocument { get; set; }
+    public List<ContingencyAffectedStudy> AffectedStudies { get; set; } = new();
+    public List<ContingencyManualProcessing> ManualProcessings { get; set; } = new();
+}
+
+/// <summary>REG-CIT-GEN-008-02. Solo referencia seudonimizada; nunca nombre, NHC o datos clínicos.</summary>
+public class ContingencyAffectedStudy
+{
+    public Guid Id { get; set; }
+    public Guid ContingencyIncidentId { get; set; }
+    public ContingencyIncident? ContingencyIncident { get; set; }
+    public string ReferenceCode { get; set; } = string.Empty;
+    public string StudyOrProcess { get; set; } = string.Empty;
+    public string Priority { get; set; } = "Ordinaria";
+    public DateTime? StabilityDeadline { get; set; }
+    public string Decision { get; set; } = string.Empty;
+    public string? LimitationOrCommunication { get; set; }
+    public DateTime RecordedAt { get; set; } = DateTime.UtcNow;
+    public string RecordedByName { get; set; } = string.Empty;
+    public DateTime? ClosedAt { get; set; }
+}
+
+/// <summary>REG-CIT-GEN-008-03. Registro manual mínimo y conciliación posterior con LIS.</summary>
+public class ContingencyManualProcessing
+{
+    public Guid Id { get; set; }
+    public Guid ContingencyIncidentId { get; set; }
+    public ContingencyIncident? ContingencyIncident { get; set; }
+    public DateTime RecordedAt { get; set; } = DateTime.UtcNow;
+    public string RequestReference { get; set; } = string.Empty;
+    public string Activity { get; set; } = string.Empty;
+    public string PerformedBy { get; set; } = string.Empty;
+    public bool ReconciledWithLis { get; set; }
+    public DateTime? ReconciledAt { get; set; }
+    public string? ReconciledByName { get; set; }
+    public string? ReconciliationNotes { get; set; }
+}

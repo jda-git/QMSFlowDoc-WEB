@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using QMSFlowDoc.Application.Services.Quality;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore.Storage;
+using QMSFlowDoc.Infrastructure.Auditing;
+using QMSFlowDoc.Infrastructure.Services.Documents;
 using QMSFlowDoc.Domain.Identity;
 using QMSFlowDoc.Infrastructure.Persistence;
 using QMSFlowDoc.Shared.DTOs;
@@ -17,11 +20,13 @@ public class QualityService : IQualityService
 {
     private readonly QmsDbContext _context;
     private readonly UserManager<ApplicationUser>? _userManager;
+    private readonly IAuditIntegrityKeyProvider? _auditKeys;
 
-    public QualityService(QmsDbContext context, UserManager<ApplicationUser>? userManager = null)
+    public QualityService(QmsDbContext context, UserManager<ApplicationUser>? userManager = null, IAuditIntegrityKeyProvider? auditKeys = null)
     {
         _context = context;
         _userManager = userManager;
+        _auditKeys = auditKeys;
     }
 
     // ── Non-Conformities ─────────────────────────────────────────────
@@ -51,6 +56,7 @@ public class QualityService : IQualityService
     public async Task<SharedModels.Nonconformity?> GetNCByIdAsync(Guid id)
     {
         var nc = await _context.Nonconformities
+            .AsNoTracking()
             .Include(n => n.Actions)
             .FirstOrDefaultAsync(n => n.Id == id && !n.IsDeleted);
 
@@ -65,6 +71,7 @@ public class QualityService : IQualityService
 
         // Fetch user names for actions
         var actionDtos = new List<SharedModels.CapaAction>();
+        var controls=await ControlledRootsAsync();var controlledIds=controls.Select(r=>r.CapaId).Concat(CapaHistoryGuard.Links(controls).Select(l=>l.RelatedCapaId)).ToHashSet();
         foreach (var a in nc.Actions.Where(x => !x.IsDeleted))
         {
             string? actionClosedByName = null;
@@ -84,7 +91,8 @@ public class QualityService : IQualityService
                 DueDate = a.DueDate,
                 CompletedAt = a.CompletedAt,
                 EffectivenessCheck = a.EffectivenessCheck,
-                Status = (SharedModels.CAPAStatus)a.Status
+                Status = (SharedModels.CAPAStatus)a.Status,
+                HasControlledPlan = controlledIds.Contains(a.Id)
             });
         }
 
@@ -174,11 +182,32 @@ public class QualityService : IQualityService
         if (nc == null || nc.IsDeleted) return false;
 
         var targetStatus = (DomainEntities.NCStatus)status;
+        if(targetStatus==DomainEntities.NCStatus.CLOSED&&nc.Status==DomainEntities.NCStatus.CLOSED)throw new InvalidOperationException("La NC ya está cerrada; no se reescribe su fecha de cierre.");
+        ApplicationUser? confirmed=null;
+        List<DomainEntities.CapaPlanRecord> roots=[];
         if (targetStatus == DomainEntities.NCStatus.CLOSED)
         {
-            await _context.Entry(nc).Collection(n => n.Actions).LoadAsync();
-            ValidateNCClosure(nc);
-            await ValidateNCClosureSignatureAsync(userId, confirmPassword);
+            roots=await ControlledRootsAsync();await ValidateNCClosureAsync(nc,roots);
+            if(roots.Any(r=>CapaHistoryGuard.ReferencesNC(r,id)))
+            {
+                if(!userId.HasValue||_userManager==null)throw new InvalidOperationException("Identifíquese para cerrar la NC con control CAPA.");
+                confirmed=await RequireControlledCloserAsync(userId.Value);
+                await DocumentControlSupport.ConfirmAsync(_context,_userManager,userId.Value,confirmPassword??"");
+            }
+            else await ValidateNCClosureSignatureAsync(userId, confirmPassword);
+        }
+        await using var transaction=_context.Database.CurrentTransaction==null?await _context.Database.BeginTransactionAsync():null;
+        if(targetStatus==DomainEntities.NCStatus.CLOSED)
+        {
+            await _context.Entry(nc).ReloadAsync();
+            if(nc.IsDeleted||nc.Status==DomainEntities.NCStatus.CLOSED)throw new InvalidOperationException("La NC fue archivada o cerrada; actualice antes de repetir.");
+            roots=await ControlledRootsAsync();await ValidateNCClosureAsync(nc,roots);
+            if(roots.Any(r=>CapaHistoryGuard.ReferencesNC(r,id)))
+            {
+                if(confirmed==null)throw new InvalidOperationException("El control CAPA cambió; revise y firme de nuevo el cierre.");
+                var current=await RequireControlledCloserAsync(confirmed.Id);
+                if(current.SecurityStamp!=confirmed.SecurityStamp||current.PasswordHash!=confirmed.PasswordHash)throw new InvalidOperationException("La credencial cambió; vuelva a identificarse.");
+            }
             nc.ClosedAt = DateTime.UtcNow;
             nc.ClosedByUserId = userId;
         }
@@ -192,7 +221,7 @@ public class QualityService : IQualityService
         nc.UpdatedAt = DateTime.UtcNow;
 
         await LogAuditAsync("STATUS_CHANGE", "Nonconformity", nc.Id, $"NC estado cambiado a {status}", userId, userName);
-        return await _context.SaveChangesAsync() > 0;
+        return await SaveAtomicAsync(transaction);
     }
 
     private async Task ValidateNCClosureSignatureAsync(Guid? userId, string? confirmPassword)
@@ -270,16 +299,20 @@ public class QualityService : IQualityService
 
     public async Task<bool> UpdateCAPAStatusAsync(Guid id, SharedModels.CAPAStatus status, Guid? userId = null, string? userName = null)
     {
+        await using var transaction=_context.Database.CurrentTransaction==null?await _context.Database.BeginTransactionAsync():null;
+        await GuardLegacyCapaWriteAsync(id);
         var capa = await _context.CapaActions.FindAsync(id);
         if (capa == null || capa.IsDeleted) return false;
 
         capa.Status = (DomainEntities.CAPAStatus)status;
         await LogAuditAsync("STATUS_CHANGE", "CapaAction", capa.Id, $"Acción CAPA estado cambiado a {status}", userId, userName);
-        return await _context.SaveChangesAsync() > 0;
+        return await SaveAtomicAsync(transaction);
     }
 
     public async Task<bool> CompleteCAPAAsync(Guid id, string? effectivenessCheck, Guid? userId = null, string? userName = null)
     {
+        await using var transaction=_context.Database.CurrentTransaction==null?await _context.Database.BeginTransactionAsync():null;
+        await GuardLegacyCapaWriteAsync(id);
         var capa = await _context.CapaActions.FindAsync(id);
         if (capa == null || capa.IsDeleted) return false;
 
@@ -296,13 +329,17 @@ public class QualityService : IQualityService
 
         await LogAuditAsync("COMPLETE", "CapaAction", capa.Id, "Acción CAPA completada con verificación de eficacia", userId, userName);
 
-        return await _context.SaveChangesAsync() > 0;
+        return await SaveAtomicAsync(transaction);
     }
 
     public async Task<bool> VerifyCAPAAsync(Guid id, string? verificationNotes, Guid? userId = null, string? userName = null)
     {
+        await using var transaction=_context.Database.CurrentTransaction==null?await _context.Database.BeginTransactionAsync():null;
+        await GuardLegacyCapaWriteAsync(id);
         var capa = await _context.CapaActions.FindAsync(id);
         if (capa == null || capa.IsDeleted) return false;
+        if (capa.NCId is { } parentId && await _context.Nonconformities.AsNoTracking().SingleOrDefaultAsync(n => n.Id == parentId) is { } parent)
+            AmfeHistoryGuard.RequireNcReassessment(await AmfeHistoryGuard.ReadAsync(_context, _auditKeys), parent, new[] { capa }, false);
 
         if (userId.HasValue)
         {
@@ -320,7 +357,7 @@ public class QualityService : IQualityService
         capa.EffectivenessCheck = $"{capa.EffectivenessCheck} [Verificado por {userName ?? "Usuario"} el {DateTime.UtcNow:dd/MM/yyyy}: {verificationNotes}]";
 
         await LogAuditAsync("VERIFY", "CapaAction", capa.Id, $"Acción CAPA verificada: {verificationNotes}", userId, userName);
-        return await _context.SaveChangesAsync() > 0;
+        return await SaveAtomicAsync(transaction);
     }
 
     public async Task<bool> DeleteCAPAAsync(Guid id, Guid? userId = null, string? userName = null)
@@ -525,7 +562,33 @@ public class QualityService : IQualityService
 
     // ── Audit Logging Helper ──────────────────────────────────────────
 
-    private void ValidateNCClosure(DomainEntities.Nonconformity nc)
+    private async Task<List<DomainEntities.CapaPlanRecord>> ControlledRootsAsync()
+    {
+        if(_auditKeys!=null)return await CapaHistoryGuard.ReadAsync(_context,_auditKeys,false);
+        if(await _context.CapaPlanRecords.AnyAsync()||await _context.AuditLogs.AnyAsync(a=>a.Action=="CREATE_CAPA_PLAN"))throw new InvalidOperationException("No se puede verificar el control CAPA sin el proveedor de integridad.");
+        return [];
+    }
+    private async Task<bool> SaveAtomicAsync(IDbContextTransaction? transaction)
+    {
+        try{var saved=await _context.SaveChangesAsync()>0;if(transaction!=null)await transaction.CommitAsync();return saved;}
+        catch
+        {
+            if(transaction!=null)await transaction.RollbackAsync();
+            // A circuit-scoped context must not retain a failed close/primary write for a later SaveChanges.
+            _context.ChangeTracker.Clear();throw;
+        }
+    }
+    private async Task GuardLegacyCapaWriteAsync(Guid id)
+    {
+        var roots=await ControlledRootsAsync();if(roots.Any(r=>r.CapaId==id)||CapaHistoryGuard.Incoming(roots,id).Count>0)throw new InvalidOperationException("Esta CAPA tiene historial controlado o recurrencias vinculadas. Use Plan, ejecución y eficacia y concilie la ficha; los botones heredados no pueden cambiar su estado.");
+    }
+    private async Task<ApplicationUser> RequireControlledCloserAsync(Guid id)
+    {
+        var user=await DocumentControlSupport.PermissionAsync(_context,id,"Quality",p=>p.CanEdit&&p.CanApprove);
+        await DocumentControlSupport.PermissionAsync(_context,id,"Documents",p=>p.CanRead);
+        if(user.LockoutEnabled&&user.LockoutEnd>DateTimeOffset.UtcNow)throw new InvalidOperationException("La cuenta está bloqueada.");return user;
+    }
+    private async Task ValidateNCClosureAsync(DomainEntities.Nonconformity nc,List<DomainEntities.CapaPlanRecord> roots)
     {
         if (string.IsNullOrWhiteSpace(nc.RootCauseAnalysis))
         {
@@ -537,7 +600,8 @@ public class QualityService : IQualityService
             throw new InvalidOperationException("No se puede cerrar la No Conformidad sin registrar la Contención Inmediata.");
         }
 
-        var activeActions = nc.Actions.Where(a => !a.IsDeleted && a.Status != DomainEntities.CAPAStatus.CANCELLED).ToList();
+        var allActions=await _context.CapaActions.IgnoreQueryFilters().AsNoTracking().Where(a=>a.NCId==nc.Id).ToListAsync();
+        var activeActions = allActions.Where(a => !a.IsDeleted && a.Status != DomainEntities.CAPAStatus.CANCELLED).ToList();
         if (!activeActions.Any())
         {
             throw new InvalidOperationException("Debe registrar al menos una acción CAPA antes de cerrar la No Conformidad.");
@@ -547,9 +611,23 @@ public class QualityService : IQualityService
         {
             throw new InvalidOperationException("No se puede cerrar la No Conformidad: existen acciones CAPA que no han sido verificadas independientemente (estado VERIFIED).");
         }
+        foreach(var root in roots.Where(r=>CapaHistoryGuard.ReferencesNC(r,nc.Id)||allActions.Any(a=>a.Id==r.CapaId)))
+        {
+            var source=allActions.SingleOrDefault(a=>a.Id==root.CapaId);
+            if(source==null||source.IsDeleted||source.Status==DomainEntities.CAPAStatus.CANCELLED||!CapaHistoryGuard.IsCurrent(source,root,roots)||CapaHistoryGuard.Project(source,root,roots).Status!=DomainEntities.CAPAStatus.VERIFIED)
+                throw new InvalidOperationException("No se puede cerrar la NC: hay una CAPA controlada archivada, reasignada, sin eficacia favorable o sin conciliación actual. Revise su control; VERIFIED por sí solo no basta.");
+        }
+        if(allActions.Any(a=>CapaHistoryGuard.Incoming(roots,a.Id).Count>0&&!roots.Any(r=>r.CapaId==a.Id)))throw new InvalidOperationException("Hay recurrencias vinculadas a una CAPA sin control estructurado. Registre y valore su control antes de cerrar la NC.");
+        var amfe = await AmfeHistoryGuard.ReadAsync(_context, _auditKeys);
+        var associatedPlans = roots.Where(r => allActions.Any(a => a.Id == r.CapaId)).ToList();
+        AmfeHistoryGuard.RequireNcReassessment(amfe, nc, allActions,
+            associatedPlans.Any(r => r.Entries.Any(e => e.Kind == DomainEntities.CapaPlanKind.LINK_RECURRENCE)),
+            associatedPlans.SelectMany(r => r.Entries)
+                .Where(e => e.Kind is DomainEntities.CapaPlanKind.VERIFY_EFFECTIVENESS or DomainEntities.CapaPlanKind.LINK_RECURRENCE)
+                .Select(e => (DateTime?)e.RecordedUtc).Max());
     }
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
     {
         var audit = new DomainEntities.AuditLog
         {
@@ -565,5 +643,6 @@ public class QualityService : IQualityService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask;
     }
 }

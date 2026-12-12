@@ -1,0 +1,222 @@
+@page "/continuity"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Infrastructure.Persistence
+@attribute [Authorize]
+@inject QMSFlowDoc.Web.Services.ContingencyRecordService Records
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject QMSFlowDoc.Web.Services.ContingencyPdfReportService PdfReportService
+@inject ILogger<Continuity> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Continuidad y contingencias - QMSFlowDoc</PageTitle>
+
+<div class="container-fluid py-4 px-4">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-shield-exclamation text-primary me-2"></i>Continuidad y contingencias</h2>
+            <a class="btn btn-outline-primary btn-sm my-2" href="/continuity/service-calendar">Prestaciones críticas y horario planificado</a>
+            <a class="btn btn-outline-primary btn-sm my-2" href="/continuity/drills">Programación de simulacros</a>
+            <a class="btn btn-outline-primary btn-sm my-2" href="/continuity/followup">Seguimiento conjunto y bases de activaciones</a>
+            <p class="text-muted mb-0">Registros operativos ISO 15189: activación, estudios afectados, procesamiento manual y cierre.</p>
+        </div>
+        <div class="small text-muted text-end">No introduzca nombres, NHC ni datos clínicos. Use la referencia seudonimizada del LIS/HCE.</div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(message)) { <div class="alert alert-success">@message</div> }
+    @if (!string.IsNullOrWhiteSpace(error)) { <div class="alert alert-danger">@error</div> }
+
+    @if (!canRead)
+    {
+        <div class="alert alert-danger">Su perfil no tiene permiso para consultar este apartado.</div>
+    }
+    else
+    {
+    <fieldset disabled="@busy" class="border-0 p-0">
+    @if (!canManage)
+    {
+        <div class="alert alert-warning">Su perfil solo puede consultar los registros de contingencia.</div>
+    }
+
+    <div class="row g-4">
+        <div class="col-xl-4">
+            <div class="card shadow-sm"><div class="card-body">
+                <h5 class="fw-bold">REG-CIT-GEN-008-01</h5>
+                <p class="small text-muted">Activación y comunicación de contingencia.</p>
+                <label class="form-label">Nivel</label><select class="form-select mb-2" @bind="model.Level" disabled="@(!canManage)"><option>Leve</option><option>Moderado</option><option>Grave</option><option>Crítico</option></select>
+                <label class="form-label">Causa / evento desencadenante</label><textarea class="form-control mb-2" rows="2" @bind="model.Cause" disabled="@(!canManage)"></textarea>
+                <label class="form-label">Sistemas afectados</label><input class="form-control mb-2" placeholder="LIS, citómetro, red, conservación..." @bind="model.AffectedSystems" disabled="@(!canManage)" />
+                <label class="form-label">Alcance y pruebas afectadas</label><textarea class="form-control mb-2" rows="2" @bind="model.AffectedScope" disabled="@(!canManage)"></textarea>
+                <label class="form-label">Responsable</label><input class="form-control mb-2" @bind="model.ResponsiblePerson" disabled="@(!canManage)" />
+                <label class="form-label">Comunicaciones realizadas</label><textarea class="form-control mb-2" rows="2" placeholder="A quién, medio y hora" @bind="model.Communications" disabled="@(!canManage)"></textarea>
+                <label class="form-label">Próxima revisión</label><input class="form-control mb-3" type="datetime-local" @bind="model.NextReviewAt" @bind:format="yyyy-MM-ddTHH:mm" disabled="@(!canManage)" />
+                <label class="form-label">Acta, aviso o evidencia anexa</label><select class="form-select mb-3" @bind="model.EvidenceDocumentId" disabled="@(!canManage)"><option value="">Sin documento vinculado</option>@foreach (var document in evidenceDocuments) { <option value="@document.Id">@DocumentLabel(document)</option> }</select>
+                <button class="btn btn-primary w-100" @onclick="CreateIncident" disabled="@(!canCreate)"><i class="bi bi-plus-circle me-2"></i>Activar contingencia</button>
+            </div></div>
+        </div>
+
+        <div class="col-xl-8">
+            <div class="card shadow-sm"><div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3"><h5 class="fw-bold mb-0">Episodios registrados</h5><span class="badge bg-secondary">@incidents.Count</span></div>
+                <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Identificador</th><th>Activación</th><th>Causa / alcance</th><th>Responsable</th><th>Estado</th><th></th></tr></thead><tbody>
+                @foreach (var item in incidents)
+                {
+                    <tr class="@(selected?.Id == item.Id ? "table-primary" : "")"><td><strong>@item.IncidentNumber</strong><br /><small>@item.Level</small></td><td>@item.ActivatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td><td><div>@item.Cause</div><small class="text-muted">@item.AffectedSystems</small></td><td>@item.ResponsiblePerson</td><td><span class="badge @StatusClass(item.Status)">@StatusLabel(item.Status)</span></td><td class="text-nowrap"><button class="btn btn-sm btn-outline-primary" @onclick="() => SelectIncident(item.Id)">Abrir</button><button class="btn btn-sm btn-outline-secondary ms-1" disabled="@(!canPrint)" title="Descargar expediente PDF" @onclick="() => DownloadPdfAsync(item.Id)"><i class="bi bi-file-earmark-pdf"></i></button></td></tr>
+                }
+                @if (!incidents.Any()) { <tr><td colspan="6" class="text-center text-muted py-4">No hay contingencias registradas.</td></tr> }
+                </tbody></table></div>
+            </div></div>
+        </div>
+    </div>
+
+    @if (selected is not null)
+    {
+        <div class="card shadow-sm mt-4"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"><div><h4 class="fw-bold mb-0">@selected.IncidentNumber</h4><span class="text-muted">@selected.RegisterCode · @StatusLabel(selected.Status) · Modelo @selected.TemplateVersion</span></div><button class="btn btn-outline-primary" disabled="@(!canPrint)" @onclick="() => DownloadPdfAsync(selected.Id)"><i class="bi bi-file-earmark-pdf me-2"></i>Exportar / imprimir PDF</button></div>
+            <dl class="row bg-light rounded p-3 mx-0">
+                <dt class="col-sm-3">Causa</dt><dd class="col-sm-9">@selected.Cause</dd>
+                <dt class="col-sm-3">Sistemas y alcance</dt><dd class="col-sm-9">@selected.AffectedSystems · @selected.AffectedScope</dd>
+                <dt class="col-sm-3">Responsable</dt><dd class="col-sm-9">@selected.ResponsiblePerson</dd>
+                <dt class="col-sm-3">Comunicaciones</dt><dd class="col-sm-9 text-break" style="white-space:pre-wrap">@selected.Communications</dd>
+                <dt class="col-sm-3">Próxima revisión</dt><dd class="col-sm-9">@(selected.NextReviewAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "No programada")</dd>
+                <dt class="col-sm-3">Registrado por</dt><dd class="col-sm-9">@selected.CreatedByName · @selected.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd>
+                <dt class="col-sm-3">Evidencia anexa</dt><dd class="col-sm-9">@(selected.EvidenceDocument is null ? "Sin documento vinculado" : DocumentLabel(selected.EvidenceDocument))</dd>
+            </dl>
+            <div class="row g-4">
+                <div class="col-lg-6"><div class="border rounded p-3 h-100">
+                    <h5>REG-CIT-GEN-008-02 — Estudios afectados</h5><p class="small text-muted">Solo código de referencia seudonimizado.</p>
+                    @if (selected.Status == ContingencyIncidentStatus.ACTIVE && canManage) { <input class="form-control mb-2" placeholder="Referencia LIS seudonimizada" @bind="affectedModel.ReferenceCode" /><input class="form-control mb-2" placeholder="Estudio o proceso" @bind="affectedModel.StudyOrProcess" /><div class="row g-2 mb-2"><div class="col"><select class="form-select" @bind="affectedModel.Priority"><option>Ordinaria</option><option>Preferente</option><option>Urgente</option></select></div><div class="col"><input class="form-control" type="datetime-local" @bind="affectedModel.StabilityDeadline" @bind:format="yyyy-MM-ddTHH:mm" /></div></div><textarea class="form-control mb-2" rows="2" placeholder="Decisión: continuar, repetir, derivar, cancelar..." @bind="affectedModel.Decision"></textarea><textarea class="form-control mb-2" rows="2" placeholder="Limitación o comunicación" @bind="affectedModel.LimitationOrCommunication"></textarea><button class="btn btn-sm btn-primary" @onclick="AddAffectedStudy">Añadir estudio</button> }
+                    <ul class="list-group list-group-flush mt-3">@foreach (var item in selected.AffectedStudies.OrderBy(x => x.StabilityDeadline)) { <li class="list-group-item px-0"><strong>@item.ReferenceCode</strong> · @item.StudyOrProcess<br /><small>@item.Priority · @item.Decision · límite: @(item.StabilityDeadline?.ToLocalTime().ToString("dd/MM HH:mm") ?? "-")</small></li> } @if (!selected.AffectedStudies.Any()) { <li class="list-group-item px-0 text-muted">Sin estudios registrados.</li> }</ul>
+                </div></div>
+                <div class="col-lg-6"><div class="border rounded p-3 h-100">
+                    <h5>REG-CIT-GEN-008-03 — Procesamiento manual</h5><p class="small text-muted">Registro mínimo para posterior conciliación con LIS.</p>
+                    @if (selected.Status == ContingencyIncidentStatus.ACTIVE && canManage) { <input class="form-control mb-2" placeholder="Referencia de solicitud" @bind="manualModel.RequestReference" /><textarea class="form-control mb-2" rows="2" placeholder="Actividad realizada" @bind="manualModel.Activity"></textarea><input class="form-control mb-2" placeholder="Profesional que realiza" @bind="manualModel.PerformedBy" /><button class="btn btn-sm btn-primary" @onclick="AddManualProcessing">Añadir actividad</button> }
+                    <ul class="list-group list-group-flush mt-3">@foreach (var item in selected.ManualProcessings.OrderBy(x => x.RecordedAt)) { <li class="list-group-item px-0"><strong>@item.RecordedAt.ToLocalTime().ToString("dd/MM HH:mm")</strong> · @item.RequestReference<br /><small>@item.Activity · @item.PerformedBy</small><br />@if (item.ReconciledWithLis) { <span class="badge bg-success">Conciliado LIS</span> } else if (selected.Status == ContingencyIncidentStatus.ACTIVE && canManage) { <button class="btn btn-sm btn-outline-success mt-1" @onclick="() => ReconcileProcessing(item.Id)">Marcar conciliado</button> } else { <span class="badge bg-warning text-dark">Pendiente de conciliación</span> }</li> } @if (!selected.ManualProcessings.Any()) { <li class="list-group-item px-0 text-muted">Sin actividades manuales.</li> }</ul>
+                </div></div>
+            </div>
+            @if (selected.Status == ContingencyIncidentStatus.ACTIVE && canApprove)
+            {
+                <hr class="my-4" /><h5>REG-CIT-GEN-008-05 - Cierre y revisión postcontingencia</h5>
+                <p class="small text-muted">El cierre exige conciliar todas las actividades manuales y confirmar su identidad. Después no se admiten nuevas escrituras.</p>
+                <div class="row g-2"><div class="col-md-4"><label class="form-label">Resumen del cierre e impacto</label><textarea class="form-control" rows="3" @bind="closureModel.ClosureSummary"></textarea></div><div class="col-md-4"><label class="form-label">Conciliación y trazabilidad con LIS</label><textarea class="form-control" rows="3" @bind="closureModel.ReconciliationSummary"></textarea></div><div class="col-md-4"><label class="form-label">Revisión de eficacia / CAPA</label><textarea class="form-control" rows="3" @bind="closureModel.EffectivenessReview"></textarea></div></div>
+                <label class="form-label mt-3">Su contraseña actual</label><input type="password" class="form-control" style="max-width:360px" autocomplete="current-password" @bind="approvalPassword" />
+                <button class="btn btn-success mt-2" @onclick="CloseIncident">Confirmar cierre</button>
+            }
+            @if (selected.Status == ContingencyIncidentStatus.CLOSED)
+            {
+                <hr /><h5>REG-CIT-GEN-008-05 - Cierre registrado</h5>
+                <dl class="row"><dt class="col-sm-3">Resumen e impacto</dt><dd class="col-sm-9 text-break" style="white-space:pre-wrap">@selected.ClosureSummary</dd><dt class="col-sm-3">Conciliación</dt><dd class="col-sm-9 text-break" style="white-space:pre-wrap">@selected.ReconciliationSummary</dd><dt class="col-sm-3">Eficacia / CAPA</dt><dd class="col-sm-9 text-break" style="white-space:pre-wrap">@selected.EffectivenessReview</dd><dt class="col-sm-3">Cierre confirmado por</dt><dd class="col-sm-9">@selected.ClosedByName · @selected.ClosedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></dl>
+            }
+        </div></div>
+    }
+    </fieldset>
+    }
+</div>
+
+@code {
+    private bool canRead, canCreate, canManage, canApprove, canPrint, busy;
+    private string? approvalPassword;
+    private string? message;
+    private string? error;
+    private List<ContingencyIncident> incidents = new();
+    private List<Document> evidenceDocuments = new();
+    private ContingencyIncident model = NewIncident();
+    private ContingencyIncident? selected;
+    private ContingencyAffectedStudy affectedModel = new();
+    private ContingencyManualProcessing manualModel = new();
+    private ContingencyIncident closureModel = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var access = await Records.AccessAsync(await CurrentUserAsync());
+            canRead = access.CanRead; canCreate = access.CanCreate; canManage = access.CanEdit;
+            canApprove = access.CanApprove; canPrint = access.CanPrint;
+            if (canRead) await LoadAsync();
+        });
+    }
+
+    private async Task LoadAsync(Guid? selectedId = null)
+    {
+        var user = await CurrentUserAsync();
+        incidents = await Records.ListAsync(user);
+        evidenceDocuments = await Records.DocumentsAsync(user);
+        var id = selectedId ?? selected?.Id;
+        selected = id.HasValue ? await Records.GetAsync(user, id.Value) : null;
+        if (selected is not null) closureModel = new ContingencyIncident { ClosureSummary = selected.ClosureSummary, ReconciliationSummary = selected.ReconciliationSummary, EffectivenessReview = selected.EffectivenessReview };
+    }
+
+    private Task CreateIncident() => RunAsync(async () =>
+    {
+        var id = await Records.CreateAsync(await CurrentUserAsync(), model);
+        model = NewIncident(); message = "Contingencia activada y registrada.";
+        await LoadAsync(id);
+    });
+
+    private Task SelectIncident(Guid id) => RunAsync(async () => { await LoadAsync(id); affectedModel = new(); manualModel = new(); approvalPassword = null; });
+
+    private Task AddAffectedStudy() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        await Records.AddStudyAsync(await CurrentUserAsync(), selected.Id, selected.RevisionToken, affectedModel);
+        affectedModel = new(); await LoadAsync(selected.Id);
+    });
+
+    private Task AddManualProcessing() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        await Records.AddProcessingAsync(await CurrentUserAsync(), selected.Id, selected.RevisionToken, manualModel);
+        manualModel = new(); await LoadAsync(selected.Id);
+    });
+
+    private Task ReconcileProcessing(Guid processingId) => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        await Records.ReconcileAsync(await CurrentUserAsync(), selected.Id, selected.RevisionToken, processingId);
+        await LoadAsync(selected.Id);
+    });
+
+    private Task CloseIncident() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        try { await Records.CloseAsync(await CurrentUserAsync(), selected.Id, selected.RevisionToken, closureModel, approvalPassword ?? ""); }
+        finally { approvalPassword = null; }
+        await LoadAsync(selected.Id); message = "Contingencia cerrada. El expediente queda bloqueado.";
+    });
+
+    private Task DownloadPdfAsync(Guid id) => RunAsync(async () =>
+    {
+        var user = await CurrentUserAsync();
+        var incident = await Records.GetAsync(user, id, forExport: true);
+        var pdf = PdfReportService.Create(incident, "QMSFlowDoc");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf));
+        await Records.LogExportAsync(user, id, hash);
+        await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf), $"{incident.IncidentNumber}.pdf", "application/pdf");
+    });
+
+    private async Task<System.Security.Claims.ClaimsPrincipal> CurrentUserAsync() => (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true; error = null; message = null;
+        try { await action(); }
+        catch (DbUpdateConcurrencyException) { error = "Otro usuario ha modificado el expediente. Ábralo de nuevo antes de continuar."; }
+        catch (UnauthorizedAccessException) { error = "No tiene permisos para esta operación."; }
+        catch (QMSFlowDoc.Web.Services.ContingencyValidationException ex) { error = ex.Message; }
+        catch (Exception ex)
+        {
+            var incidentId = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Error en contingencias. Incidencia {IncidentId}", incidentId);
+            error = $"No se pudo completar la operación. Referencia de incidencia: {incidentId}.";
+        }
+        finally { busy = false; }
+    }
+    private static ContingencyIncident NewIncident() => new() { Level = "Moderado", NextReviewAt = DateTime.Now.AddHours(2) };
+    private static string DocumentLabel(Document document) => string.IsNullOrWhiteSpace(document.DocCode) ? document.Title : $"{document.DocCode} - {document.Title}";
+    private static string StatusLabel(ContingencyIncidentStatus status) => status switch { ContingencyIncidentStatus.ACTIVE => "Activa", ContingencyIncidentStatus.CLOSED => "Cerrada", _ => "Anulada" };
+    private static string StatusClass(ContingencyIncidentStatus status) => status switch { ContingencyIncidentStatus.ACTIVE => "bg-danger", ContingencyIncidentStatus.CLOSED => "bg-success", _ => "bg-secondary" };
+}

@@ -1,0 +1,113 @@
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject EqaCoverageService Coverage
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<EqaCoverageContent> Logger
+
+<PageTitle>Cobertura externa por método - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/eqa/indicators">Volver a I-05: recepción e inventario</a>
+    <h2 class="mt-3">Evaluación de cobertura externa por método</h2>
+    <p class="alert alert-info">@EqaCoverageService.Scope</p>
+    @if(error != null){<div role="alert" class="alert alert-danger">@error</div>}
+    @if(message != null){<div role="status" class="alert alert-success">@message</div>}
+    <button class="btn btn-outline-primary mb-3" disabled="@busy" @onclick="Refresh">Actualizar consulta</button>
+    @if(view != null)
+    {
+        <div class="card mb-3"><div class="card-body">
+            <h4>Situación local al @view.LocalDay.ToString("dd/MM/yyyy")</h4>
+            <p>Métodos activos: @view.Methods.Count(m=>m.Active) · Sin clasificación vigente: @view.Unclassified · Requieren cobertura: @view.Required · No requieren (justificados): @view.NotRequired · Cubiertos según revisión local vigente: @view.Covered</p>
+            <p><strong>Proporción local: @EqaIndicatorService.Percent(view.LocalPercentage)</strong></p>
+            @if(view.UnknownMethodStatuses>0){<div class="alert alert-warning">Hay @view.UnknownMethodStatuses métodos con estado no reconocido. Regularice sus datos antes de calcular cobertura; no se excluyen silenciosamente como si fueran obsoletos.</div>}
+            <p class="small mb-0">Si falta clasificar un solo método activo, no se muestra porcentaje. Vínculos, inscripciones o borradores no generan cobertura. Las fechas son inclusivas; una revisión vencida deja de contar. La captura actual no reconstruye cortes históricos.</p>
+        </div></div>
+        <div class="table-responsive"><table class="table table-bordered align-middle">
+            <thead><tr><th>Método / versión evaluada en expediente</th><th>Estado de la aprobación actual</th><th>Borrador</th><th>Acciones</th></tr></thead>
+            <tbody>@foreach(var c in view.Methods){<tr>
+                <td><a href="@("/methods/"+c.MethodId)">@c.MethodCode</a><br />@c.MethodName@if(!c.Active){<span class="badge bg-secondary ms-2">Histórico, no activo</span>}</td>
+                <td>@c.State<br /><small>@(c.Approval==null?"Sin aprobación":$"Aprobada por {c.Approval.RecordedByName}, {c.Approval.RecordedUtc:dd/MM/yyyy HH:mm} UTC")</small></td>
+                <td>@(c.Draft==null?"No hay cambios en borrador":$"Entrada {c.Draft.Sequence}, por {c.Draft.RecordedByName}")</td>
+                <td><button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="()=>Select(c)">Ver expediente</button>
+                @if(view.CanPrint){<button class="btn btn-sm btn-outline-secondary ms-1" disabled="@busy" @onclick="()=>Export(c.MethodId)">PDF</button>}</td>
+            </tr>}</tbody>
+        </table></div>
+        @if(selected is {} s)
+        {
+            var editable=view.CanEdit && s.Active;
+            <section class="card mt-3"><div class="card-body">
+                <h4>@s.MethodCode · @s.MethodName</h4>
+                <p>@s.State</p>
+                @if(s.Approval!=null){<details class="mb-3"><summary>Aprobación actual: consultar todos sus datos</summary><pre style="white-space:pre-wrap">@EqaCoverageService.Describe(s.Approval)</pre></details>}
+                <p class="small">Formulario: @(s.Draft!=null?"último borrador":s.Approval!=null?"copia de la aprobación; guardar cambios crea una nueva entrada":"nuevo, sin clasificar"). Guardar no sustituye ni retira una aprobación. Verifique las evidencias antes de aprobar. No introduzca pacientes, credenciales o enlaces públicos.</p>
+                <fieldset disabled="@(!editable || busy)">
+                    <div class="row g-3">
+                        <label class="col-md-4">Necesidad de cobertura<select class="form-select" @bind="form.Requirement">@foreach(var r in Enum.GetValues<EqaCoverageRequirement>()){<option value="@r">@EqaCoverageService.RequirementLabel(r)</option>}</select></label>
+                        <label class="col-md-4">Vía evaluada<select class="form-select" @bind="form.Route">@foreach(var r in Enum.GetValues<EqaCoverageRoute>()){<option value="@r">@EqaCoverageService.RouteLabel(r)</option>}</select></label>
+                        <label class="col-md-4">Conclusión<select class="form-select" @bind="form.Conclusion">@foreach(var r in Enum.GetValues<EqaCoverageConclusion>()){<option value="@r">@EqaCoverageService.ConclusionLabel(r)</option>}</select></label>
+                        <label class="col-md-6">Justificación de necesidad/no necesidad<textarea class="form-control" maxlength="6000" @bind="form.Rationale"></textarea></label>
+                        <label class="col-md-6">Alcance: parámetros, paneles, muestras y limitaciones<textarea class="form-control" maxlength="6000" @bind="form.Scope"></textarea></label>
+                        <label class="col-md-6">Frecuencia y planificación<textarea class="form-control" maxlength="6000" @bind="form.FrequencyAndPlan"></textarea></label>
+                        <label class="col-md-6">Participación/ejecución y resultados: referencias recuperables<textarea class="form-control" maxlength="6000" @bind="form.ParticipationEvidence"></textarea></label>
+                        <label class="col-md-6">Criterios de aceptación<textarea class="form-control" maxlength="6000" @bind="form.AcceptanceCriteria"></textarea></label>
+                        <label class="col-md-6">Evaluación, conclusión y brechas/medidas<textarea class="form-control" maxlength="6000" @bind="form.Evaluation"></textarea></label>
+                        <label class="col-md-4">Inicio de vigencia<input type="date" class="form-control" @bind="form.ValidFrom" /></label>
+                        <label class="col-md-4">Fin de vigencia<input type="date" class="form-control" @bind="form.ValidUntil" /></label>
+                        <label class="col-md-4">Revisar antes de / el<input type="date" class="form-control" @bind="form.ReviewDueOn" /></label>
+                        <label class="col-md-6">Vínculo EQA de este método (solo vía EQA)<select class="form-select" @bind="form.MappingId"><option value="">Sin vínculo</option>@foreach(var m in view.Mappings.Where(m=>m.MethodId==s.MethodId)){<option value="@m.Id">@m.Label</option>}</select></label>
+                        <label class="col-md-6">Evidencia aprobada del Gestor Documental: versión fijada<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in view.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                        @if(form.EvidenceVersionId.HasValue&&!view.Documents.Any(d=>d.Id==form.EvidenceVersionId)){<p class="text-warning">La versión referenciada ya no está entre las evidencias actuales elegibles. Se conserva el identificador; no se sustituye automáticamente.</p>}
+                        <label class="col-12"><input type="checkbox" @bind="form.EvidenceChecked" /> He contrastado el alcance, la participación/ejecución, los resultados y la vigencia contra la evidencia primaria.</label>
+                    </div>
+                </fieldset>
+                <div class="mt-3">
+                    <label class="w-100">Motivo del alta/cambio, aprobación o retirada<textarea class="form-control" maxlength="2000" disabled="@busy" @bind="reason"></textarea></label>
+                    @if(editable){<button class="btn btn-primary mt-2" disabled="@busy" @onclick="Save">Guardar borrador (no aprueba)</button>}
+                    @if(view.CanApprove&&s.Active&&s.Draft!=null)
+                    {
+                        <div class="alert alert-warning mt-3">Se aprueba exclusivamente el borrador GUARDADO, no cambios del formulario sin guardar. Se conservará la aprobación anterior.</div>
+                        <label>Su contraseña actual<input type="password" autocomplete="current-password" class="form-control" @bind="password" disabled="@busy" /></label>
+                        @if(Unsaved){<p class="text-warning mt-2">Hay cambios sin guardar: guárdelos y revise el borrador antes de aprobar.</p>}
+                        <button class="btn btn-success mt-2" disabled="@(busy||Unsaved)" @onclick="Approve">Aprobar borrador guardado</button>
+                    }
+                    @if(view.CanWithdraw&&s.Approval!=null)
+                    {
+                        <label class="d-block mt-3">Contraseña para retirada administrativa<input type="password" autocomplete="current-password" class="form-control" @bind="withdrawPassword" disabled="@busy" /></label>
+                        <label class="d-block mt-2"><input type="checkbox" @bind="confirmWithdrawal" disabled="@busy" /> Confirmo la retirada por error; se conservarán los datos anteriores.</label>
+                        <button class="btn btn-outline-danger mt-2" disabled="@(busy||!confirmWithdrawal)" @onclick="Withdraw">Retirar aprobación actual por error (conservar historia)</button>
+                    }
+                </div>
+                <details class="mt-4"><summary>Historia completa: @s.History.Count entradas</summary>
+                    @foreach(var e in s.History.Reverse()){<details class="border rounded p-2 mb-2"><summary>@e.Sequence · @EqaCoverageService.EntryLabel(e.Kind) · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm") UTC</summary><pre style="white-space:pre-wrap">@EqaCoverageService.Describe(e)</pre></details>}
+                </details>
+            </div></section>
+        }
+    }
+</div>
+
+@code {
+    private EqaCoverageView? view; private EqaCoverageCard? selected; private EqaCoverageForm form=new();
+    private string reason="", password="", withdrawPassword=""; private string? error,message; private bool busy,confirmWithdrawal;
+    private bool Unsaved=>selected?.Draft==null||JsonSerializer.Serialize(form)!=selected.Draft.FormJson;
+    protected override Task OnInitializedAsync()=>Work(Read);
+    private async Task Read(){view=await Coverage.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User);if(selected!=null){var card=view.Methods.SingleOrDefault(c=>c.MethodId==selected.MethodId);if(card!=null)Select(card);else selected=null;}}
+    private void Select(EqaCoverageCard c){selected=c;form=c.Draft!=null?EqaCoverageService.Form(c.Draft):c.Approval!=null?EqaCoverageService.Form(c.Approval):new();reason=password=withdrawPassword="";confirmWithdrawal=false;}
+    private Task Refresh()=>Work(Read);
+    private Task Save()=>Work(async()=>{if(selected==null)return;await Coverage.SaveDraftAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.MethodId,selected.Token,form,reason);await Read();message="Borrador conservado en la historia. No se ha aprobado ni sustituido la evaluación actual.";});
+    private Task Approve()=>Work(async()=>{if(selected==null)return;await Coverage.ApproveAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.MethodId,selected.Token,password,reason);await Read();message="Borrador aprobado; fuentes y versión fijadas. No equivale a acreditación o autorización clínica.";});
+    private Task Withdraw()=>Work(async()=>{if(selected==null)return;await Coverage.WithdrawAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.MethodId,selected.Token,withdrawPassword,reason);await Read();message="Aprobación retirada lógicamente. La historia permanece íntegra; no se reactiva una aprobación anterior.";});
+    private Task Export(Guid method)=>Work(async()=>{var pdf=await Coverage.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,method);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=message=null;
+        try{await action();}
+        catch(DocumentWorkflowException ex){error=ex.Message;}
+        catch(DbUpdateConcurrencyException){error="El expediente ha cambiado. Actualice la consulta y revise sus datos antes de repetir.";}
+        catch(UnauthorizedAccessException){error="No dispone de los permisos actuales necesarios; compruebe también que la cuenta no está bloqueada.";}
+        catch(Exception ex){var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"EQA coverage error {IncidentId}",incident);error=$"No se pudo completar la operación. Incidencia: {incident}.";}
+        finally{password=withdrawPassword="";busy=false;}
+    }
+}

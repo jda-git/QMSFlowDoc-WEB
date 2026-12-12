@@ -1,0 +1,23 @@
+# QA: recuperación y revisión de activaciones reales
+
+30/10/2026. Versión local 1.0-recuperacion-activaciones; concordancia 1.18. No aprobación institucional ni cálculo I-11. Guía: ACTIVACIONES_RECUPERACION_I11_USO.md.
+
+## Alcance probado
+
+/continuity/recovery desde Seguimiento conjunto y bases. Episodios reales diferenciados de simulacros, incluidos sin base, retirados/cancelados y anteriores/posteriores al periodo por original. Recuperación pendiente/en curso/verificada/no recuperado, observación e hitos propios, RTO/RPO con relojes Madrid/UTC, objetivos históricos fijados, ausencia distinta de cero, fallos conservados, decisiones/comunicaciones/acciones/evidencia y revisión. Recuperación verificada requiere hito propio aunque RTO no aplicable/no medido; no recuperado no declara hora de recuperación ni RTO final. Cierre documental no transforma fallo en éxito: exige nativo cerrado con fecha, sin pendientes manuales y revisión declarada no anterior al cierre. No modifica episodios, conciliación manual, planes, originales ni indicadores; no crea simulacros ficticios.
+
+Correcciones/revisiones/retiradas append-only ligadas a hechos/base/fuente/evidencia; no reviven revisiones antiguas. Cambios invalidan actualidad y requieren cotejo explícito y nueva revisión. Fuente nativa limitada a metadatos/conteos/huella de hijos, sin copiar contenido clínico. Contraseña actual, permisos Calidad/Documentos, retirada solo admin, HMAC de identidad/entradas/secuencia/cabecera, transacción y comprobación de bytes documentales. PDF revalida fuente/permisos tras render y audita bytes exactos. Firma real distinta de fecha declarada, advertencias por firma tardía/base posterior al hecho y mismo firmante sin independencia acreditada.
+
+## Pruebas y revisión final
+
+36 casos iniciales dirigidos superados y regresión adicional para revisión declarada anterior al cierre nativo. Batería FINAL: 1791 superadas, 0 fallos y 0 omisiones, 6 min 8 s (compliance-full.trx), incluidas las 37 de ActivationRecovery. Compilación correcta con advertencias heredadas, ninguna propia de este circuito. Cobertura: ausencia de base/recuperación inferida, separación RTO/RPO y fallos después de revisar, restricciones nativas/fechas/pendientes, correcciones y cambios de base/fuente, datos/fechas futuros/inválidos, no aplicabilidad y hito independiente, no recuperado, medidas ausentes distintas de cero, en curso, revisiones inválidas/retirada sin revival, HMAC/ORM/SQL/cabecera, fallo de firma/bytes, autenticación/contraseña/permisos, revocación durante render, concurrencia, PDF/bytes/privacy y HTML/ruta protegida. Datos y credenciales QA solo en memoria; no se firman recuperaciones ficticias en base real.
+
+PDF final de recuperación revisada: 4 A4, todos renderizados e inspeccionados, con hechos, RTO 20 frente a objetivo 30 y RPO 10 frente a cero (desfavorable conservado), objetivos/fuentes fijados, fechas reales/declaradas, advertencias e historia de hechos/revisión. Concordancia final 1.18: sus 6 páginas también renderizadas e inspeccionadas. Sin recortes/solapamientos ni datos clínicos/contraseñas de prueba. Artefactos QA no son registros institucionales.
+
+## Migración y conservación
+
+Copia SQLite consistente before-recovery.db, SHA-256 748770623B3324E8FA6DE53DEB4CC2F9B5DD3142F9819B658229DD4247D2572B. Sin copiar claves. Migración 20261030195731_AddContingencyRecovery: solo ContingencyRecoveryRecords/Entries, índices únicos y FK restrictivas. Clon y base REAL: esquema/filas de las 132 tablas previas conservados, 134 actuales, tablas nuevas vacías, quick_check=ok, foreign_key_check sin variación y sin cambios de modelo pendientes. Conservación repetida después de arrancar, correcta. Auditoría real verificada antes/después de migrar: 127 eventos, 35 históricos recuperados, checkpoint 48b42eb0-77aa-4f5a-a407-ceb1ad61fbad. Metadatos de clave/ancla conservados. Web reiniciada con lanzador PID 25644, HTTPS7130: login 200; recovery/followup 302 a login sin sesión. Arranque sin errores; avisos heredados de filtros EF/recuperación y certificado de desarrollo no confiable, sin modificar su confianza.
+
+## Límites y siguientes validaciones
+
+Cumplimentación/contraste con operadores de fuentes, original/objetivos históricos y evidencias; población completa y conciliación institucional conjunta por vencimiento original, anteriores/abiertos/vencidos; procedimiento formal de corrección de originales factualmente erróneos sin sobrescritura, configuración aprobada y custodia. Pantallas y QA no demuestran implantación, integridad clínica, recuperación real ni revisión I-11. No porcentaje/metas institucionales ni aprobación ficticia del cuadro 2.1.

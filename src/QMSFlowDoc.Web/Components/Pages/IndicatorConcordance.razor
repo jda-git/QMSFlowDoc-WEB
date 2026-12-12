@@ -1,0 +1,67 @@
+@page "/improvement/indicator-concordance"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using QMSFlowDoc.Web.Services
+@attribute [Authorize]
+@inject IndicatorConcordanceService Concordance
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<IndicatorConcordance> Logger
+
+<PageTitle>Concordancia de indicadores con los PNT - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/improvement">Volver a Mejora Continua</a>
+    <h2 class="mt-3">Concordancia técnica con los indicadores del laboratorio</h2>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (view is not null)
+    {
+        <div class="alert alert-warning">Base de diseño: IND-CIT-EVAL-001 v2.1, pendiente de aprobación. Esta página es una matriz técnica de brechas: no otro cuadro de mando ni un acta de revisión, y no declara conformidad o cumplimiento de los doce indicadores.</div>
+        <p>Análisis de fuentes/modelo: @view.ReviewedOn.ToString("dd/MM/yyyy") · Versión técnica @view.Version. La configuración, fuentes completas y aprobación institucional siguen pendientes.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            @if (view.CanPrint) { <button class="btn btn-outline-primary" @onclick="Export" disabled="@busy">Descargar matriz PDF</button> }
+            <a href="/improvement/operational-metrics" class="btn btn-outline-secondary">Resumen operativo IQC/EQA</a>
+            <a href="/iqc/sessions" class="btn btn-outline-secondary">Jornadas IQC por citómetro (I-04 provisional)</a>
+            <a href="/eqa/indicators" class="btn btn-outline-secondary">Recepción EQA y cobertura (I-05 provisional)</a>
+            <a href="/quality/indicator-sources" class="btn btn-outline-secondary">Fuentes externas I-01/I-02/I-03/I-06/I-07/I-12</a>
+        </div>
+        <p>@IndicatorConcordanceCatalog.OperationalWarning</p>
+        <div class="table-responsive"><table class="table table-bordered align-middle">
+            <thead class="table-light"><tr><th>Indicador previsto</th><th>Evidencia QMS parcial</th><th>Qué falta para su cálculo real</th><th>Siguiente paso</th></tr></thead>
+            <tbody>@foreach (var item in view.Items) { <tr><td><strong>@item.Code</strong><br />@item.Name<br /><span class="small text-muted">No calculado formalmente en esta entrega</span></td><td>@item.AvailableEvidence</td><td>@item.MissingData</td><td>@item.NextStep</td></tr> }</tbody>
+        </table></div>
+        <details class="card mt-3"><summary class="card-header">Fuentes examinadas y huellas de referencia</summary><div class="card-body">
+            <p class="small text-muted">No se abre ni se comprueba el archivo original al consultar o exportar. Son metadatos del análisis, no vínculos a versiones aprobadas del Gestor Documental.</p>
+            @foreach (var source in view.Sources) { <div class="mb-3"><strong>@source.Code · @source.Edition</strong><div>@source.FileName</div><div>@source.State</div><div class="small text-break">SHA-256 examinado: @source.Sha256</div></div> }
+        </div></details>
+        <details class="card mt-3"><summary class="card-header">Alcance y limitaciones</summary><div class="card-body">@IndicatorConcordanceCatalog.Scope</div></details>
+    }
+</div>
+
+@code {
+    private IndicatorConcordanceView? view;
+    private string? error;
+    private bool busy;
+    protected override async Task OnInitializedAsync()
+    {
+        try { view = await Concordance.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User); }
+        catch (Exception ex) { Failure(ex); }
+    }
+    private async Task Export()
+    {
+        if (busy) return;
+        try
+        {
+            busy = true; error = null;
+            var result = await Concordance.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+        }
+        catch (Exception ex) { Failure(ex); }
+        finally { busy = false; }
+    }
+    private void Failure(Exception ex)
+    {
+        var id = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        Logger.LogError(ex, "Indicator concordance error. IncidentId: {IncidentId}", id);
+        error = $"No se ha podido consultar o exportar la conciliación. Compruebe sus permisos o indique la incidencia {id} al administrador.";
+    }
+}

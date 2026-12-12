@@ -69,16 +69,18 @@ public sealed class RecoveryBackupCoordinator : IRecoveryBackupCoordinator
         try
         {
             _logger.LogInformation("Creating complete recovery set in {RecoveryRootPath}", recoveryRootPath);
+            var encrypt = _configuration.GetValue("BackupEncryption:Enabled", true);
+            var recoveryCertificate = _configuration["BackupEncryption:RecoveryCertificatePath"];
             var recoverySetPath = await RecoverySetService.CreateAsync(
                 sourceConnectionString,
                 documentRepositoryPath,
                 recoveryRootPath,
                 _keyProvider.PrimaryKey,
-                ct);
+                ct,
+                encrypt ? staging => RecoverySetEncryptionService.EncryptWithEfs(staging, recoveryCertificate) : null);
 
-            if (_configuration.GetValue("BackupEncryption:Enabled", true))
+            if (encrypt)
             {
-                RecoverySetEncryptionService.EncryptWithEfs(recoverySetPath);
                 _logger.LogInformation("Recovery set encrypted with Windows EFS at {RecoverySetPath}", recoverySetPath);
             }
 

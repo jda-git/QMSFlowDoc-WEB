@@ -25,9 +25,9 @@ public sealed partial class AddTrainingDialog : ContentDialog
         TitleBox.Text = dto.Title;
         ProviderBox.Text = dto.Provider;
         HoursBox.Text = dto.Hours.ToString();
-        if (dto.CompletionDate > DateTime.MinValue)
+        if (dto.CompletionDate.HasValue && dto.CompletionDate.Value > DateTime.MinValue)
         {
-            CompletionDatePicker.Date = dto.CompletionDate;
+            CompletionDatePicker.Date = dto.CompletionDate.Value;
         }
         else
         {

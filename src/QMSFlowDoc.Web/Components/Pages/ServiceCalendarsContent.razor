@@ -1,0 +1,74 @@
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject ServiceCalendarService Calendars
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ServiceCalendarsContent> Logger
+
+<PageTitle>Prestaciones críticas y calendario - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity">Volver a Continuidad y contingencias</a>
+    <h2 class="mt-3">Prestaciones críticas y horario planificado</h2>
+    <a class="btn btn-outline-primary mb-3" href="/continuity/service-disruptions">Interrupciones por prestación y alternativas</a>
+    <div class="alert alert-info">@ServiceCalendarService.Scope</div>
+    <p class="small text-muted">Registre prestaciones y referencias de calendario, no nombres/NHC ni datos clínicos de pacientes.</p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+        <label>Desde<input class="form-control" type="date" @bind="from" disabled="@busy" /></label><label>Hasta<input class="form-control" type="date" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="Refresh">Consultar</button>@if(view?.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(null)">PDF inventario y consulta mostrada</button>}
+    </div>
+    @if(view is{}v)
+    {
+        <p>Consulta mostrada: @v.From.ToString("dd/MM/yyyy") a @v.To.ToString("dd/MM/yyyy"); captura ACTUAL @v.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC, día local @v.LocalDay.ToString("dd/MM/yyyy"). Zona horaria: Europe/Madrid. @v.Services.Count códigos locales, incluidas retiradas. Los selectores solo cambian la consulta al pulsar Consultar.</p>
+        @if(v.Services.Count==0){<p>No hay prestaciones registradas. No demuestra ausencia de prestaciones críticas ni disponibilidad completa.</p>}
+        @foreach(var r in v.Services)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>@r.Code · @r.Calendar.Name</strong> · @(r.Retired?"Retirada":r.SourceCurrent?"Calendario declarado; validar maestro":"Revisión de calendario pendiente")</summary>
+                <pre style="white-space:pre-wrap">@ServiceCalendarService.Describe(r.Calendar)</pre>
+                <p>Tiempo planificado local en la consulta: <strong>@(r.Projection?.PlannedMinutes?.ToString("0.##")??"Total no calculable / pendiente")</strong> minutos. No es tiempo disponible observado ni denominador institucional validado.</p>
+                <ul>@foreach(var notice in r.Notices){<li>@notice</li>}</ul>
+                @if(v.CanPrint){<button class="btn btn-outline-secondary btn-sm mb-2" disabled="@busy" @onclick="()=>Export(r.Id)">PDF ficha, tramos e historia</button>}
+                <details><summary>Tramos planificados resueltos (Madrid y UTC)</summary><div style="max-height:25rem;overflow:auto"><table class="table table-sm"><thead class="table-light sticky-top"><tr><th>Inicio Madrid</th><th>Fin Madrid</th><th>Inicio UTC</th><th>Fin UTC</th><th>Minutos</th></tr></thead><tbody>@foreach(var w in r.Projection?.Windows??[]){<tr><td>@w.StartLocal.ToString("dd/MM/yyyy HH:mm")</td><td>@w.EndLocal.ToString("dd/MM/yyyy HH:mm")</td><td>@w.StartUtc.ToString("yyyy-MM-dd HH:mm")</td><td>@w.EndUtc.ToString("yyyy-MM-dd HH:mm")</td><td>@w.Minutes.ToString("0.##")</td></tr>}</tbody></table></div><p>Si hay extremos ambiguos/inexistentes, esta lista es parcial y no debe sumarse como total completo.</p></details>
+                <details class="mt-2"><summary>Historial firmado de calendarios y retiradas</summary>@foreach(var e in r.History.OrderByDescending(e=>e.Sequence)){<details class="border-bottom p-2"><summary>@e.Sequence · @ServiceCalendarService.Kind(e.Kind) · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @e.RecordedByName</summary><p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason</p><pre style="white-space:pre-wrap">@ServiceCalendarService.DescribeEntry(e)</pre><pre style="white-space:pre-wrap">@ServiceCalendarService.EvidenceText(e)</pre><p>La referencia fijada no recertifica bytes o vigencia actuales del archivo.</p></details>}</details>
+            </details>
+        }
+        @if(v.CanRecord)
+        {
+            <h3 class="mt-4">Registrar calendario o nueva revisión</h3><p>La referencia a la Cartera/maestro no cambia su estado oficial. Las revisiones firmadas no se editan ni borran.</p>
+            <fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Prestación<select class="form-select" @bind="selected" @bind:after="Select"><option value="">Nueva prestación</option>@foreach(var r in v.Services){<option value="@r.Id">@r.Code · @r.Calendar.Name @(r.Retired?"(retirada; reactivación solo admin)":"")</option>}</select></label>
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="ResetOperation"><option value="@ServiceCalendarKind.CALENDAR_RECORDED">Registrar calendario / nueva revisión</option>@if(v.CanRetire&&selected.HasValue&&v.Services.Any(r=>r.Id==selected&&!r.Retired)){<option value="@ServiceCalendarKind.RETIRED">Retirar prestación de este inventario (admin)</option>}</select></label>
+                @if(kind==ServiceCalendarKind.CALENDAR_RECORDED)
+                {
+                    <label class="d-block mb-3">Código de prestación (único e inmutable; conciliar con el maestro)<input class="form-control" maxlength="80" readonly="@selected.HasValue" @bind="form.Code" /></label><label class="d-block mb-3">Nombre<input class="form-control" maxlength="300" @bind="form.Name" /></label>
+                    <label class="d-block mb-3">Ámbito, criticidad y límites de la prestación<textarea class="form-control" maxlength="5000" @bind="form.ScopeAndCriticality"></textarea></label><label class="d-block mb-3">Referencia al maestro de cartera/horario (código, versión, ubicación)<textarea class="form-control" maxlength="2000" @bind="form.MasterReference"></textarea></label>
+                    <div class="row mb-3"><label class="col-md-4">Vigencia desde<input type="date" class="form-control" @bind="form.ValidFrom" /></label><label class="col-md-4">Vigencia hasta (incluida)<input type="date" class="form-control" @bind="form.ValidTo" /></label><label class="col-md-4">Revisión prevista<input type="date" class="form-control" @bind="form.ReviewDue" /></label></div>
+                    <h4>Franjas semanales en Madrid</h4><p>Para un día completo, 00:00 a 00:00 y fin al día siguiente. Las franjas no pueden solaparse. No se deducen festivos automáticamente.</p>
+                    <div class="d-flex flex-wrap gap-2 align-items-end mb-3"><label>Día<select class="form-select" @bind="newDay">@foreach(var day in Enum.GetValues<DayOfWeek>()){<option value="@day">@ServiceCalendarMath.Day(day)</option>}</select></label><label>Inicio<input type="time" class="form-control" @bind="newStart" /></label><label>Fin<input type="time" class="form-control" @bind="newEnd" /></label><label><input type="checkbox" @bind="newNextDay" /> Fin al día siguiente</label><button class="btn btn-outline-primary" @onclick="AddWindow">Añadir franja</button></div>
+                    @foreach(var w in form.Windows.ToArray()){<div class="mb-2">@ServiceCalendarMath.Day(w.Day) @ServiceCalendarMath.Hour(w.StartMinute) - @ServiceCalendarMath.Hour(w.EndMinute) @(w.EndsNextDay?"(día siguiente)":"") <button class="btn btn-sm btn-outline-danger ms-2" @onclick="()=>form.Windows.Remove(w)">Quitar de esta nueva revisión</button></div>}
+                    <h4 class="mt-3">Excepciones de día completo sin servicio planificado</h4><div class="d-flex gap-2 mb-2"><input type="date" class="form-control" style="max-width:15rem" @bind="excluded" /><button class="btn btn-outline-primary" @onclick="AddExclusion">Añadir fecha</button></div>
+                    @foreach(var d in form.ExcludedDates.ToArray()){<div class="mb-1">@d.ToString("dd/MM/yyyy") <button class="btn btn-sm btn-outline-danger" @onclick="()=>form.ExcludedDates.Remove(d)">Quitar de esta nueva revisión</button></div>}
+                    <label class="d-block mb-3">Justificación/fuente de excepciones (obligatoria si se declaran)<textarea class="form-control" maxlength="4000" @bind="form.ExceptionsRationale"></textarea></label>
+                }
+                <label class="d-block mb-3">Evidencia actual, aprobada y en vigor<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-3">Responsable y seguimiento<textarea class="form-control" maxlength="4000" @bind="form.ResponsibleAndFollowUp"></textarea></label><label class="d-block mb-3">Motivo de esta entrada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña de su cuenta actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                <button class="btn btn-primary" @onclick="Record" disabled="@(from?.Date!=v.From||to?.Date!=v.To)">Firmar y registrar (no activa I-10)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private ServiceCalendarView? view;private DateTime? from,to,excluded;private Guid? selected;private ServiceCalendarKind kind;private ServiceCalendarForm form=new();private bool busy,newNextDay;private string? error,message;private string reason="",password="";private DayOfWeek newDay=DayOfWeek.Monday;private TimeOnly newStart=new(8,0),newEnd=new(15,0);
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Calendars.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.From;to=view.To;selected=null;kind=ServiceCalendarKind.CALENDAR_RECORDED;ResetOperation();}
+    private void Select(){kind=ServiceCalendarKind.CALENDAR_RECORDED;ResetOperation();}
+    private void ResetOperation(){password="";reason="";excluded=null;form=kind==ServiceCalendarKind.CALENDAR_RECORDED&&selected.HasValue&&view?.Services.SingleOrDefault(r=>r.Id==selected) is{}r?JsonSerializer.Deserialize<ServiceCalendarForm>(JsonSerializer.Serialize(r.Calendar))!:new();}
+    private void AddWindow(){form.Windows.Add(new(){Day=newDay,StartMinute=newStart.Hour*60+newStart.Minute,EndMinute=newEnd.Hour*60+newEnd.Minute,EndsNextDay=newNextDay});}
+    private void AddExclusion(){if(excluded.HasValue){form.ExcludedDates.Add(excluded.Value.Date);excluded=null;}}
+    private Task Refresh()=>Work(Load);
+    private Task Record()=>Work(async()=>{if(view==null)return;var r=view.Services.SingleOrDefault(r=>r.Id==selected);try{await Calendars.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,view.From,view.To,selected,r?.Token??Guid.Empty,ServiceCalendarService.Fingerprint(view),kind,form,password,reason);}finally{password="";}await Load();message="Calendario firmado conservado. Sin cambios en Cartera/equipos ni cálculo I-10.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null)return;var pdf=await Calendars.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.From,view.To,id,ServiceCalendarService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la fuente o calendario: actualice la consulta antes de decidir.";}catch(UnauthorizedAccessException){error="No dispone de permisos vigentes o su cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Service calendar {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

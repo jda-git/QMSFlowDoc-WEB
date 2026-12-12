@@ -4,6 +4,7 @@ using QMSFlowDoc.Application.Services.Documents;
 using QMSFlowDoc.Application.Services.Identity;
 using QMSFlowDoc.Domain.Entities;
 using QMSFlowDoc.Infrastructure.Persistence;
+using QMSFlowDoc.Web.Services;
 
 namespace QMSFlowDoc.Web.Controllers
 {
@@ -14,20 +15,20 @@ namespace QMSFlowDoc.Web.Controllers
     {
         private readonly IDocumentService _documentService;
         private readonly IPdfWatermarkService _watermarkService;
-        private readonly IPermissionService _permissionService;
+        private readonly ControlledRecordAccessService _access;
         private readonly QmsDbContext _context;
         private readonly ILogger<DocumentsController> _logger;
 
         public DocumentsController(
             IDocumentService documentService,
             IPdfWatermarkService watermarkService,
-            IPermissionService permissionService,
+            ControlledRecordAccessService access,
             QmsDbContext context,
             ILogger<DocumentsController> logger)
         {
             _documentService = documentService;
             _watermarkService = watermarkService;
-            _permissionService = permissionService;
+            _access = access;
             _context = context;
             _logger = logger;
         }
@@ -40,8 +41,9 @@ namespace QMSFlowDoc.Web.Controllers
         {
             try
             {
-                var perms = await _permissionService.GetPermissionsForUserAsync(User, "Documents");
-                if (!perms.CanRead) return Forbid();
+                var actor = await _access.GetAsync(User, "Documents");
+                if (actor?.Permissions.CanRead != true) return Forbid();
+                Response.Headers.CacheControl = "no-store";
 
                 var doc = await _documentService.GetDocumentByIdAsync(id);
                 if (doc == null) return NotFound("Documento no encontrado.");
@@ -63,6 +65,7 @@ namespace QMSFlowDoc.Web.Controllers
                 await LogDocumentAccessAsync("VIEW", id, $"Visualizacion controlada del documento {doc.DocCode} - {doc.Title}");
                 return File(watermarkedBytes, "application/pdf");
             }
+            catch (DocumentWorkflowException ex) { return Conflict(ex.Message); }
             catch (Exception ex)
             {
                 return InternalError(ex, "load the document for viewing");
@@ -77,8 +80,9 @@ namespace QMSFlowDoc.Web.Controllers
         {
             try
             {
-                var perms = await _permissionService.GetPermissionsForUserAsync(User, "Documents");
-                if (!perms.CanPrint && !perms.CanRead) return Forbid();
+                var actor = await _access.GetAsync(User, "Documents");
+                if (actor?.Permissions.CanRead != true || !actor.Permissions.CanPrint) return Forbid();
+                Response.Headers.CacheControl = "no-store";
 
                 var doc = await _documentService.GetDocumentByIdAsync(id);
                 if (doc == null) return NotFound("Documento no encontrado.");
@@ -98,6 +102,7 @@ namespace QMSFlowDoc.Web.Controllers
                 await LogDocumentAccessAsync("PRINT", id, $"Exportacion/impresion no controlada del documento {doc.DocCode} - {doc.Title}");
                 return File(watermarkedBytes, "application/pdf");
             }
+            catch (DocumentWorkflowException ex) { return Conflict(ex.Message); }
             catch (Exception ex)
             {
                 return InternalError(ex, "export the document");

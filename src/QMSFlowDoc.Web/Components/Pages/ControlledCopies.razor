@@ -1,0 +1,118 @@
+@page "/documents/controlled-copies"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject ControlledCopyService Records
+@inject ControlledCopyPdfService PdfReports
+@inject AuthenticationStateProvider Authentication
+@inject ILogger<ControlledCopies> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Control documental · Copias - QMSFlowDoc</PageTitle>
+<section class="p-4">
+<a href="/documents">Volver al Gestor Documental</a><span class="mx-2">·</span><a href="/documents/reviews">Revisión y aprobación documental</a><h2 class="mt-3">Control documental · Copias impresas</h2>
+<p class="text-muted">Módulo de copias del flujo equivalente REG-CIT-GEN-006-02. No sustituye el circuito general de aprobación, lectura, archivo ni conservación.</p>
+<p>Priorice la consulta electrónica. Una descarga ordinaria sigue siendo no controlada. Cada número corresponde a una única copia física; no fotocopiar, escanear, trasladar ni redistribuir sin autorización. No registre datos de pacientes.</p>
+@if (error != null) { <div class="alert alert-danger" role="alert">@error</div> } @if (message != null) { <div class="alert alert-success" role="status">@message</div> }
+@if (access == null) { <div class="alert alert-warning">Necesita lectura de Documentos y de Control Documental.</div> }
+else
+{
+<fieldset disabled="@busy" class="border-0 p-0">
+<div class="d-flex gap-2 mb-3">@if (access.Create) { <button class="btn btn-primary" @onclick="New">Solicitar copia</button> } @if (access.Print) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF listado</button> }<button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar vigencia</button></div>
+@if (warnings.Any()) { <div class="alert alert-warning">Hay @warnings.Count copias con avisos. Consulte cada ficha: un cambio de versión no recoge el papel automáticamente.</div> }
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="cc-search" class="form-label">Buscar por copia, documento, ubicación o custodio</label><input id="cc-search" class="form-control" @bind="search" @bind:event="oninput" /></div><div class="col-md-4 align-self-end"><label><input class="form-check-input me-2" type="checkbox" @bind="includeEnded" />Incluir retiradas/rechazadas/anuladas</label></div></div>
+<div class="table-responsive border rounded mb-4" style="max-height:340px;overflow:auto"><table class="table table-hover mb-0"><thead class="table-light" style="position:sticky;top:0"><tr><th>Copia / fuente</th><th>Ubicación y custodia</th><th>Estado y próxima revisión</th><th></th></tr></thead><tbody>
+@foreach (var c in Filtered) { var p = ControlledCopyService.Request(c); <tr><td>@c.CopyNumber<br />@c.SourceSnapshot.Split('\n')[0]</td><td>@p.Location<br />@c.CustodianName</td><td>@ControlledCopyService.Status(c.Status)<br />@c.NextReviewOn.ToString("dd/MM/yyyy")@if (warnings.TryGetValue(c.Id, out var warning)) { <p class="text-danger small mb-0">@warning</p> }</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(c.Id)">Abrir</button></td></tr> }
+</tbody></table></div>
+@if (editing)
+{
+<div class="card mb-4"><div class="card-body"><h3>Solicitud de copia</h3><div class="row g-3">
+<div class="col-md-8"><label for="cc-document" class="form-label">Versión PDF aprobada y en vigor</label><select id="cc-document" class="form-select" @bind="request.DocumentVersionId"><option value="@Guid.Empty">Seleccione</option>@foreach (var d in documents) { <option value="@d.Id">@d.Label</option> }</select></div>
+<div class="col-md-4"><label for="cc-custodian" class="form-label">Custodio de Personal</label><select id="cc-custodian" class="form-select" @bind="request.CustodianStaffId"><option value="@Guid.Empty">Seleccione</option>@foreach (var s in staff) { <option value="@s.Id">@s.Label</option> }</select></div>
+<div class="col-md-6"><label for="cc-location" class="form-label">Ubicación autorizada exacta</label><input id="cc-location" class="form-control" maxlength="500" @bind="request.Location" /></div>
+<div class="col-md-3"><label for="cc-review" class="form-label">Primera revisión</label><input id="cc-review" class="form-control" type="date" @bind="request.ReviewDueOn" /></div>
+<div class="col-md-3"><label for="cc-until" class="form-label">Hasta (si es temporal)</label><input id="cc-until" class="form-control" type="date" @bind="request.ValidUntil" /></div>
+<div class="col-md-6"><label for="cc-reason" class="form-label">Necesidad / justificación</label><textarea id="cc-reason" class="form-control" rows="3" maxlength="4000" @bind="request.Reason"></textarea></div>
+<div class="col-md-6"><label for="cc-procedure" class="form-label">Revisión y mecanismo de retirada</label><textarea id="cc-procedure" class="form-control" rows="3" maxlength="4000" @bind="request.WithdrawalProcedure"></textarea></div>
+</div><button class="btn btn-primary mt-3" @onclick="SaveAsync">Guardar solicitud</button><button class="btn btn-outline-secondary mt-3 ms-2" @onclick="() => editing = false">Cancelar</button></div></div>
+}
+@if (selected != null && !editing)
+{
+var p = ControlledCopyService.Request(selected);
+<div class="card mb-3"><div class="card-body"><h3>@selected.CopyNumber</h3><p>@ControlledCopyService.Status(selected.Status)</p>
+@if (warnings.TryGetValue(selected.Id, out var warning)) { <div class="alert alert-danger">@warning</div> }
+<p style="white-space:pre-wrap" class="text-break">@selected.SourceSnapshot</p><p>Ubicación: @p.Location<br />Custodio: @selected.CustodianName<br />Próxima revisión: @selected.NextReviewOn.ToString("dd/MM/yyyy")<br />Fin temporal: @(p.ValidUntil?.ToString("dd/MM/yyyy") ?? "No fijado; sujeto a vigencia")</p>
+<p style="white-space:pre-wrap">Solicitud: @selected.RequestedByName · @selected.RequestedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@p.Reason<br />Retirada prevista: @p.WithdrawalProcedure</p>
+<p style="white-space:pre-wrap">Autorización: @selected.AuthorisedByName · @selected.AuthorisedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.AuthorisationNotes<br />Emisión PDF: @selected.GeneratedByName · @selected.GeneratedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Impresión real: @selected.PrintedOn?.ToString("dd/MM/yyyy")<br />Ubicación confirmada: @selected.PlacedByName · @selected.PlacedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.PlacementNotes<br />Decisión final: @selected.EndedByName · @selected.EndedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.EndReason<br />@selected.WithdrawalEvidenceSnapshot</p>
+@if (access.Print) { <button class="btn btn-outline-primary mb-3" @onclick="ExportRecordAsync">PDF ficha e historial (no copia operativa)</button> }
+@if (!Ended(selected.Status))
+{
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="cc-notes" class="form-label">Justificación / comprobación / actuación real para la siguiente decisión</label><textarea id="cc-notes" class="form-control" rows="3" maxlength="4000" @bind="notes"></textarea></div><div class="col-md-4"><label for="cc-password" class="form-label">Su contraseña actual para confirmar</label><input id="cc-password" class="form-control" type="password" autocomplete="current-password" @bind="password" /></div></div>
+<div class="d-flex gap-2 flex-wrap">
+@if (selected.Status == ControlledCopyStatus.REQUESTED)
+{
+    @if (access.Edit && (access.Manage || selected.RequestedByUserId == access.Actor.UserId)) { <button class="btn btn-outline-primary" @onclick="Edit">Editar solicitud</button> }
+    @if (access.Manage) { <button class="btn btn-success" @onclick="AuthoriseAsync">Autorizar</button><button class="btn btn-outline-danger" @onclick="() => EndAsync(ControlledCopyStatus.REJECTED)">Rechazar</button> }
+    @if (access.Annul) { <button class="btn btn-outline-danger" @onclick="() => EndAsync(ControlledCopyStatus.ANNULLED)">Anular solicitud</button> }
+}
+@if (CanCustody && selected.Status == ControlledCopyStatus.AUTHORISED && access.Print) { <button class="btn btn-primary" @onclick="GenerateAsync">Emitir y descargar copia controlada (una vez)</button> }
+</div>
+@if (CanCustody && access.Edit && selected.Status == ControlledCopyStatus.AWAITING_PLACEMENT) { <div class="mt-3"><p>Complete la fecha real en la carátula al imprimir. Confirme aquí la impresión única y colocación. Si falló la descarga/impresión, no duplique este número: cancele la emisión con evidencia y solicite otro.</p><label for="cc-printed" class="form-label">Fecha real de impresión</label><input id="cc-printed" class="form-control mb-2" type="date" @bind="printedOn" /><button class="btn btn-success" @onclick="PlaceAsync">Confirmar impresión y ubicación autorizada</button></div> }
+@if (CanCustody && access.Edit && selected.Status is ControlledCopyStatus.ACTIVE or ControlledCopyStatus.WITHDRAWAL_REQUIRED)
+{
+<details class="mt-3"><summary>Registrar revisión física</summary><div class="row g-3 my-2"><div class="col-md-6"><label for="cc-review-date" class="form-label">Fecha real de revisión</label><input id="cc-review-date" class="form-control" type="date" @bind="review.OnDate" /></div><div class="col-md-6"><label for="cc-next" class="form-label">Próxima revisión propuesta</label><input id="cc-next" class="form-control" type="date" @bind="review.NextReviewOn" /></div></div>
+@foreach (var check in review.Checks) { var key = "cc-check-" + check.Kind; <div class="mb-2"><label for="@key"><input id="@key" type="checkbox" class="form-check-input me-2" @bind="check.Passed" />@ControlledCopyService.Check(check.Kind)</label><input aria-label="@("Observaciones: " + ControlledCopyService.Check(check.Kind))" class="form-control form-control-sm mt-1" maxlength="2000" placeholder="Observación; obligatoria si no conforme" @bind="check.Notes" /></div> }
+<label for="cc-conclusion" class="form-label">Conclusión y acciones</label><textarea id="cc-conclusion" class="form-control mb-2" rows="3" maxlength="4000" @bind="review.Conclusion"></textarea><button class="btn btn-primary" @onclick="ReviewAsync">Confirmar revisión con contraseña</button><p class="small mt-2">No se rehabilita una copia declarada no conforme: retirar y solicitar otra. Un aviso de revisión vencida puede resolverse mediante revisión conforme si la fuente y la autorización siguen siendo válidas.</p></details>
+}
+@if (CanCustody && access.Edit && selected.Status != ControlledCopyStatus.REQUESTED)
+{
+<details class="mt-3"><summary>Retirada física / cancelación de emisión</summary><p>Describa en la justificación superior la retirada, ubicación final y tratamiento de la copia. Si no llegó a imprimirse, documéntelo expresamente. No se borran archivos ni se destruye papel desde QMS.</p><RestrictedEvidenceEditor Model="withdrawalEvidence" Prefix="cc-withdrawal" /><button class="btn btn-outline-danger mt-2" @onclick="() => EndAsync(ControlledCopyStatus.WITHDRAWN)">Confirmar retirada con evidencia y contraseña</button></details>
+}
+}
+</div></div>
+<h4>Historial de revisiones</h4>
+@foreach (var r in selected.Reviews.OrderByDescending(r => r.RecordedAt)) { var item = ControlledCopyService.Review(r); <details class="border rounded p-3 mb-2"><summary>@item.OnDate.ToString("dd/MM/yyyy") · @r.RecordedByName · @(r.Accepted ? "Conforme" : "No conforme / retirada")</summary><p class="mt-2">Registrada @r.RecordedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · Próxima revisión propuesta @item.NextReviewOn.ToString("dd/MM/yyyy")</p><p style="white-space:pre-wrap">@item.Conclusion<br />@r.SourceStateSnapshot</p>@foreach (var check in item.Checks) { <p>@ControlledCopyService.Check(check.Kind): @(check.Passed ? "Sí" : "No") · @check.Notes</p> }</details> }
+}
+</fieldset>
+}
+</section>
+
+@code {
+    private ControlledCopyAccess? access;
+    private List<ControlledCopy> copies = new();
+    private List<ControlledCopyOption> documents = new(), staff = new();
+    private Dictionary<Guid, string> warnings = new();
+    private ControlledCopy? selected;
+    private ControlledCopyRequest request = new();
+    private ControlledCopyReviewData review = new();
+    private RestrictedEvidenceReference withdrawalEvidence = new();
+    private Guid editId, editRevision;
+    private bool busy, editing, includeEnded;
+    private string search = "", notes = "";
+    private string? password, error, message;
+    private DateTime printedOn = DateTime.Today;
+    private bool CanCustody => selected != null && access != null && (access.Manage || selected.CustodianUserId == access.Actor.UserId);
+    private static bool Ended(ControlledCopyStatus status) => status is ControlledCopyStatus.WITHDRAWN or ControlledCopyStatus.REJECTED or ControlledCopyStatus.ANNULLED;
+    private IEnumerable<ControlledCopy> Filtered => copies.Where(c => (includeEnded || !Ended(c.Status)) && (search == "" || (c.CopyNumber + " " + c.SourceSnapshot + " " + c.CustodianName + " " + ControlledCopyService.Request(c).Location).Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+    protected override Task OnInitializedAsync() => RunAsync(async () => { access = await Records.AccessAsync(await UserAsync()); if (access != null) await ReloadAsync(); });
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null) { var user = await UserAsync(); access = await Records.AccessAsync(user); copies = await Records.ListAsync(user); documents = await Records.DocumentsAsync(user); staff = await Records.StaffAsync(user); warnings = await Records.WarningsAsync(user); if (id.HasValue) selected = await Records.GetAsync(user, id.Value); }
+    private Task RefreshAsync() => RunAsync(() => ReloadAsync(selected?.Id));
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); editing = false; notes = ""; password = null; printedOn = DateTime.Today; review = new(); withdrawalEvidence = new(); });
+    private void New() { selected = null; editId = editRevision = Guid.Empty; request = new(); editing = true; error = message = null; }
+    private void Edit() { if (selected == null) return; request = ControlledCopyService.Request(selected); editId = selected.Id; editRevision = selected.RevisionToken; editing = true; }
+    private Task SaveAsync() => RunAsync(async () => { var id = await Records.SaveAsync(await UserAsync(), editId, editRevision, request); await ReloadAsync(id); editing = false; message = "Solicitud guardada; aún no autoriza emitir ni utilizar la copia."; });
+    private Task AuthoriseAsync() => DecideAsync(async user => { await Records.AuthoriseAsync(user, selected!.Id, selected.RevisionToken, notes, password ?? ""); message = "Copia autorizada; pendiente de emisión e impresión/ubicación."; });
+    private Task GenerateAsync() => DecideAsync(async user => { var bytes = await Records.GenerateCopyAsync(user, selected!.Id, selected.RevisionToken, password ?? ""); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), selected.CopyNumber + "_COPIA_CONTROLADA.pdf", "application/pdf"); message = "PDF emitido una vez. Confirme impresión y ubicación antes de usar. Si falla la descarga o impresión, cancele esta emisión con evidencia y solicite otro número; no duplique el mismo."; });
+    private Task PlaceAsync() => DecideAsync(async user => { await Records.ConfirmPlacementAsync(user, selected!.Id, selected.RevisionToken, printedOn, notes, password ?? ""); message = "Impresión y ubicación confirmadas; consulte siempre avisos de vigencia."; });
+    private Task ReviewAsync() => DecideAsync(async user => { await Records.ReviewAsync(user, selected!.Id, selected.RevisionToken, review, password ?? ""); review = new(); message = "Revisión conservada. Compruebe resultado y avisos; una no conformidad exige retirada."; });
+    private Task EndAsync(ControlledCopyStatus status) => DecideAsync(async user => { await Records.EndAsync(user, selected!.Id, selected.RevisionToken, status, notes, withdrawalEvidence, password ?? ""); includeEnded = true; message = "Decisión registrada; no se ha borrado el historial ni ejecutado eliminación física."; });
+    private Task DecideAsync(Func<ClaimsPrincipal, Task> action) => RunAsync(async () => { if (selected == null) return; var id = selected.Id; try { await action(await UserAsync()); } finally { password = null; await ReloadAsync(id); } });
+    private Task ExportRecordAsync() => RunAsync(async () => { if (selected == null) return; var user = await UserAsync(); var c = await Records.GetAsync(user, selected.Id, true); var currentWarnings = await Records.WarningsAsync(user); var bytes = PdfReports.Record(c, await Records.LaboratoryAsync(), currentWarnings.GetValueOrDefault(c.Id)); await DownloadAsync(user, c.Id, c.CopyNumber + "_seguimiento", bytes); });
+    private Task ExportListAsync() => RunAsync(async () => { var user = await UserAsync(); await ReloadAsync(); var bytes = PdfReports.List(Filtered.ToList(), await Records.LaboratoryAsync(), "Búsqueda: " + search + "; incluir finalizadas: " + includeEnded, warnings); await DownloadAsync(user, Guid.Empty, "Copias_controladas_listado", bytes); });
+    private async Task DownloadAsync(ClaimsPrincipal user, Guid id, string name, byte[] bytes) { await Records.LogExportAsync(user, id, bytes); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), name + ".pdf", "application/pdf"); }
+    private async Task RunAsync(Func<Task> action) { if (busy) return; busy = true; error = message = null; try { await action(); } catch (ControlledRecordValidationException ex) { error = ex.Message; } catch (UnauthorizedAccessException) { error = "No tiene permiso para esta operación."; } catch (DbUpdateConcurrencyException) { error = "La copia cambió. Vuelva a abrir la ficha antes de continuar."; } catch (Exception ex) { var id = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Error de control de copias. Incidencia {IncidentId}", id); error = "No se pudo completar la operación. Incidencia: " + id; } finally { busy = false; } }
+}

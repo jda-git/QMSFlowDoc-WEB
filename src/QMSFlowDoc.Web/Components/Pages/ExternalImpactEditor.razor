@@ -1,0 +1,12 @@
+@using QMSFlowDoc.Domain.Entities
+<div class="row g-2">
+<div class="col-md-6"><label for="@(Prefix+"-pnt")">PNT y paneles afectados o justificación de no cambios</label><textarea id="@(Prefix+"-pnt")" class="form-control" maxlength="4000" @bind="Model.PntAndPanels"></textarea></div>
+<div class="col-md-6"><label for="@(Prefix+"-validation")">Validación/verificación e informes</label><textarea id="@(Prefix+"-validation")" class="form-control" maxlength="4000" @bind="Model.ValidationAndReports"></textarea></div>
+<div class="col-md-6"><label for="@(Prefix+"-training")">Formación y cartera</label><textarea id="@(Prefix+"-training")" class="form-control" maxlength="4000" @bind="Model.TrainingAndPortfolio"></textarea></div>
+<div class="col-md-6"><label for="@(Prefix+"-risk")">Riesgos y controles</label><textarea id="@(Prefix+"-risk")" class="form-control" maxlength="4000" @bind="Model.Risks"></textarea></div>
+<div class="col-12"><label for="@(Prefix+"-implementation")">Implantación: actuaciones, responsables, fechas y justificación de no cambios</label><textarea id="@(Prefix+"-implementation")" class="form-control" maxlength="4000" @bind="Model.Implementation"></textarea></div>
+</div>
+@code {
+    [Parameter, EditorRequired] public ExternalDocumentImpact Model { get; set; }=new();
+    [Parameter] public string Prefix { get; set; }="ext-impact";
+}

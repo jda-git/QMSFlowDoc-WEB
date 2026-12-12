@@ -45,7 +45,7 @@ public class EquipmentService : IEquipmentService
         _context.EquipmentHistory.Add(history);
     }
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
     {
         var audit = new DomainEntities.AuditLog
         {
@@ -61,6 +61,7 @@ public class EquipmentService : IEquipmentService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask;
     }
 
     // ── Inventory CRUD ──

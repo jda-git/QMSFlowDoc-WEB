@@ -1,0 +1,151 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@using System.Text.Json
+@inject ManualIndicatorService Records
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ManualIndicatorsContent> Logger
+
+<PageTitle>Registro manual de indicadores - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/quality/indicator-sources">Volver a contratos de fuentes</a> · <a href="/quality/minilis-packages">Recibos MiniLIS</a>
+    <h2 class="mt-3">Indicadores · registro manual con evidencia y firma</h2>
+    <div class="alert alert-warning">@ManualIndicatorRules.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    @if(view is{}v)
+    {
+        <div class="d-flex gap-3 flex-wrap mb-3"><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Actualizar consulta (descarta formulario)</button>
+        @if(v.CanRecord){<button class="btn btn-primary" disabled="@busy" @onclick="New">Nuevo expediente manual</button>}</div>
+        <h3>Expedientes conservados</h3>
+        <p>No sumar ámbitos/periodos solapados ni tasas. Una revisión nueva no borra la anterior. Los cálculos se muestran tal como se firmaron, sin recalcularlos al cambiar la fuente.</p>
+        @if(v.Cards.Count==0){<p>Sin registros manuales. No demuestra ausencia de actividad.</p>}
+        @foreach(var c in v.Cards)
+        {
+            var first=ManualIndicatorService.Form(c.History[0]);
+            <section class="border rounded p-3 mb-3">
+                <h4>@first.Code · @first.From?.ToString("dd/MM/yyyy") a @first.To?.ToString("dd/MM/yyyy") · @first.Scope</h4>
+                <p>Expediente @c.RecordId · @Dimensions(first)</p>
+                @if(c.Active is{}active){<pre style="white-space:pre-wrap">@ManualIndicatorRules.ResultText(ManualIndicatorService.Result(active))</pre>}
+                else{<p>RETIRADO; sin datos activos. Las revisiones anteriores se conservan sin reactivarlas.</p>}
+                @if(c.Gaps.Count>0){<ul>@foreach(var gap in c.Gaps){<li>@gap</li>}</ul>}
+                @if(c.OverlappingRecords.Count>0){<p class="text-warning-emphasis">Otros expedientes del indicador con periodos solapados: @c.OverlappingRecords.Count (incluye otros estratos, históricos o retirados). No sumar tasas ni combinar poblaciones sin cotejo.</p>}
+                <div class="d-flex gap-3 flex-wrap mb-3">
+                @if(v.CanRecord&&(c.Active!=null||v.CanWithdraw)){<button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Edit(c)">Preparar nueva revisión</button>}
+                @if(v.CanPrint){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(c.RecordId)">PDF expediente e historial</button>}
+                </div>
+                <details><summary>Datos y firmas conservados (@c.History.Count revisiones)</summary>
+                @foreach(var e in c.History.Reverse())
+                {
+                    var f=ManualIndicatorService.Form(e);
+                    <div class="border-top pt-2 mt-2"><h5>Revisión @e.Sequence · @(e.Kind==ManualIndicatorKind.CAPTURE?"Datos firmados":"Retirada administrativa")</h5>
+                        <p>@e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @e.RecordedByName · motivo @e.Reason</p>
+                        @if(e.Kind==ManualIndicatorKind.CAPTURE)
+                        {
+                            var definition=JsonSerializer.Deserialize<ManualIndicatorDefinition>(e.RulesJson)!;
+                            <p>Modelo fijado @e.RulesVersion · @ManualIndicatorRules.State(f.State) · corte @f.CutoffUtc?.ToString("dd/MM/yyyy HH:mm:ss") UTC</p>
+                            <ul>@foreach(var field in definition.Fields){<li>@field.Label: @(f.Counts.GetValueOrDefault(field.Key)?.ToString()??"Sin dato, no cero")</li>}</ul>
+                            @if(e.Code=="I-02"){<p>Mediana @(f.MedianHours?.ToString()??"Sin dato") h; P90 @(f.P90Hours?.ToString()??"Sin dato") h.</p>}
+                            <p style="white-space:pre-wrap">@f.SourceAndMethod</p><p style="white-space:pre-wrap">@f.InterpretationAndActions</p>
+                            <pre style="white-space:pre-wrap">@ManualIndicatorRules.ResultText(ManualIndicatorService.Result(e))</pre>
+                            <ul>@foreach(var check in ManualIndicatorRules.Checks(f)){<li>@check.Label: @(check.Checked?"Declarado realizado":"Pendiente / no declarado")</li>}</ul>
+                        }
+                        <p class="text-break">@ManualIndicatorService.EvidenceText(e)</p>
+                    </div>
+                }
+                </details>
+            </section>
+        }
+        @if(v.CanRecord&&editing)
+        {
+            var definition=ManualIndicatorRules.Require(form.Code);
+            var source=v.Sources.Cards.Single(c=>c.Requirement.Code==form.Code);
+            <section class="card mt-4"><div class="card-body">
+                <h3>@(selected.HasValue?"Nueva revisión del expediente":"Nuevo expediente")</h3>
+                <p>Sin datos identificativos. Use evidencia minimizada del Gestor Documental. Ninguna cifra se toma del recibo MiniLIS ni se marca como contrastada automáticamente. Los ceros deben introducirse expresamente.</p>
+                <fieldset disabled="@busy">
+                    <div class="row g-3 mb-3">
+                        <label class="col-md-6">Indicador<select class="form-select" @bind="form.Code" @bind:after="ChangeCode" disabled="@selected.HasValue">@foreach(var d in ManualIndicatorRules.Definitions){<option value="@d.Code">@d.Code · @d.Name</option>}</select></label>
+                        <label class="col-md-3">Desde (día civil)<input type="date" class="form-control" @bind="form.From" disabled="@selected.HasValue" /></label>
+                        <label class="col-md-3">Hasta (día civil)<input type="date" class="form-control" @bind="form.To" disabled="@selected.HasValue" /></label>
+                        <label class="col-md-6">Ámbito/estrato (sin identificadores)<input class="form-control" maxlength="200" @bind="form.Scope" disabled="@selected.HasValue" /></label>
+                        <label class="col-md-6">Corte UTC (no hora local)<input type="datetime-local" class="form-control" @bind="form.CutoffUtc" @bind:format="yyyy-MM-ddTHH:mm" /></label>
+                        @if(form.Code=="I-02")
+                        {
+                            <label class="col-md-6">Prestación<input class="form-control" maxlength="120" @bind="form.Service" disabled="@selected.HasValue" /></label>
+                            <label class="col-md-6">Urgencia<input class="form-control" maxlength="80" @bind="form.Urgency" disabled="@selected.HasValue" /></label>
+                        }
+                        @if(form.Code=="I-12")
+                        {
+                            <label class="col-md-6">Canal<input class="form-control" maxlength="120" @bind="form.Channel" disabled="@selected.HasValue" /></label>
+                            <label class="col-md-6">Tipo<select class="form-select" @bind="form.ContactType" disabled="@selected.HasValue"><option value="">Seleccione</option><option value="CONSULTA">Consulta</option><option value="FEEDBACK">Feedback</option><option value="RECLAMACION">Reclamación</option></select></label>
+                        }
+                    </div>
+                    <p><strong>Unidades:</strong> @definition.Unit. @definition.Semantics</p>
+                    <label class="d-block mb-3">Estado de los datos<select class="form-select" @bind="form.State"><option value="">Seleccione sin aprobación automática</option>@foreach(var state in Enum.GetValues<ManualIndicatorDataState>()){<option value="@state">@ManualIndicatorRules.State(state)</option>}</select></label>
+                    <div class="row g-3 mb-3">@foreach(var field in definition.Fields){<label class="col-md-6">@field.Label<input type="number" class="form-control" min="0" max="100000000" step="1" @bind="form.Counts[field.Key]" /></label>}</div>
+                    @if(form.Code=="I-02")
+                    {
+                        <div class="row g-3 mb-3"><label class="col-md-6">Mediana (h, opcional)<input type="number" class="form-control" step="any" min="0" @bind="form.MedianHours" /></label><label class="col-md-6">P90 (h, opcional)<input type="number" class="form-control" step="any" min="0" @bind="form.P90Hours" /></label></div>
+                    }
+                    <label class="d-block mb-3">Fuente, método y referencia al cuadro/procedimiento (edición, población, reloj/objetivos, causas/uniones según indicador)<textarea class="form-control" rows="4" maxlength="4000" @bind="form.SourceAndMethod"></textarea></label>
+                    <label class="d-block mb-3">Interpretación, límites, responsables, acciones y seguimiento/efecto de mejoras<textarea class="form-control" rows="4" maxlength="4000" @bind="form.InterpretationAndActions"></textarea></label>
+                    <label class="d-block mb-3">Contrato documental del indicador<select class="form-select" @bind="form.ContractEntryId"><option value="">Sin seleccionar (no permite cálculo contrastado)</option>@if(source.ActiveEntryId.HasValue){<option value="@source.ActiveEntryId.Value">@source.Requirement.Code · entrada @source.ActiveEntryId · @(source.DocumentaryCurrent?"Vigente documentalmente, no aprobación institucional":"Con brechas/no vigente; no permite cálculo")</option>}</select></label>
+                    @if(source.Gaps.Count>0){<ul>@foreach(var gap in source.Gaps){<li>@gap</li>}</ul>}
+                    <label class="d-block mb-3">Evidencia minimizada actual, aprobada y en vigor<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione documento y versión</option>@foreach(var d in v.Sources.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                    <div class="mb-3">
+                        <label class="d-block"><input type="checkbox" @bind="form.PopulationChecked" /> Población y ámbito completos contrastados</label>
+                        <label class="d-block"><input type="checkbox" @bind="form.DeduplicationChecked" /> Unidad y duplicados/uniones contrastados</label>
+                        <label class="d-block"><input type="checkbox" @bind="form.TimingChecked" /> Periodo, corte, reloj y objetivos contrastados</label>
+                        <label class="d-block"><input type="checkbox" @bind="form.ComponentsChecked" /> Componentes, causas y pendientes separados</label>
+                        <label class="d-block"><input type="checkbox" @bind="form.EvidenceChecked" /> Agregados cotejados con evidencia original minimizada</label>
+                        <label class="d-block"><input type="checkbox" @bind="form.PrivacyChecked" /> Minimización, acceso y custodia contrastados</label>
+                    </div>
+                    <label class="d-block mb-3">Motivo de alta/revisión/retirada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                    <label class="d-block mb-3">Contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                    <div class="d-flex gap-3 flex-wrap"><button class="btn btn-primary" @onclick="()=>Record(ManualIndicatorKind.CAPTURE)">Firmar datos manuales (no aprueba el indicador)</button>
+                    @if(v.CanWithdraw&&v.Cards.Any(c=>c.RecordId==selected&&c.Active!=null)){<button class="btn btn-outline-danger" @onclick="()=>Record(ManualIndicatorKind.WITHDRAWAL)">Retirar datos activos (admin, conserva historia)</button>}
+                    <button class="btn btn-outline-secondary" @onclick="()=>editing=false">Cancelar</button></div>
+                </fieldset>
+            </div></section>
+        }
+    }
+</div>
+
+@code {
+    private ManualIndicatorView? view;private ManualIndicatorForm form=new();private Guid? selected,token;private bool editing,busy;private string password="",reason="";private string? error,message;
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=null;editing=false;password="";view=await Records.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User);}
+    private static string Dimensions(ManualIndicatorForm f)=>f.Code=="I-02"?$"Prestación: {f.Service}; urgencia: {f.Urgency}":f.Code=="I-12"?$"Canal: {f.Channel}; tipo: {f.ContactType}":"Unidades y reglas del indicador; sin agregación automática de ámbitos.";
+    private void New(){selected=null;token=null;form=new();InitCounts();editing=true;password="";reason="";error=null;message=null;}
+    private void InitCounts(){form.Counts=ManualIndicatorRules.Require(form.Code).Fields.ToDictionary(x=>x.Key,_=>(int?)null);}
+    private void ChangeCode(){var code=form.Code;form=new(){Code=code};InitCounts();password="";reason="";}
+    private void Edit(ManualIndicatorCard c)
+    {
+        selected=c.RecordId;token=c.Token;form=JsonSerializer.Deserialize<ManualIndicatorForm>(c.History.Last(e=>e.Kind==ManualIndicatorKind.CAPTURE).FormJson)!;
+        form.State=null;form.ContractEntryId=null;form.EvidenceVersionId=null;form.PopulationChecked=form.DeduplicationChecked=form.TimingChecked=form.ComponentsChecked=form.EvidenceChecked=form.PrivacyChecked=false;
+        foreach(var x in ManualIndicatorRules.Require(form.Code).Fields)form.Counts.TryAdd(x.Key,null);
+        editing=true;password="";reason="";error=null;message=null;
+    }
+    private Task Record(ManualIndicatorKind kind)=>Work(async()=>
+    {
+        if(view==null)return;
+        try{await Records.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,selected,token,view.Fingerprint,kind,form,password,reason);}finally{password="";}
+        await Load();message="Nueva firma conservada con historia y evidencia. No se ha aprobado ningún indicador institucional.";
+    });
+    private Task Export(Guid id)=>Work(async()=>
+    {
+        if(view==null)return;var pdf=await Records.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,id,view.Fingerprint);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");
+    });
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=null;message=null;
+        try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}
+        catch(DbUpdateConcurrencyException){editing=false;error="Cambió el expediente, contrato o evidencia. Actualice y revise de nuevo antes de firmar o exportar.";}
+        catch(UnauthorizedAccessException){view=null;editing=false;password="";error="Sin permisos vigentes para esta operación.";}
+        catch(Exception ex){view=null;editing=false;password="";var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Manual indicator {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}
+        finally{busy=false;}
+    }
+}

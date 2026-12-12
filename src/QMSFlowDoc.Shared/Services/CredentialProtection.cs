@@ -24,6 +24,9 @@ public static class CredentialProtection
         if (IsEncrypted(plainText))
             return plainText; // Already encrypted
 
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("La protección DPAPI de credenciales requiere Windows.");
+
         var plainBytes = Encoding.UTF8.GetBytes(plainText);
         var encryptedBytes = ProtectedData.Protect(
             plainBytes,
@@ -45,6 +48,9 @@ public static class CredentialProtection
 
         if (!IsEncrypted(encryptedText))
             return encryptedText; // Legacy plain-text password, return as-is
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("La recuperación de credenciales DPAPI requiere Windows.");
 
         var base64 = encryptedText.Substring(EncryptedPrefix.Length);
         var encryptedBytes = Convert.FromBase64String(base64);

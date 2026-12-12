@@ -1,0 +1,42 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@inject ContinuityIndicatorService Indicator
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ContinuityIndicatorContent> Logger
+<PageTitle>I-11 provisional - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity/reconciliation">Volver a conciliación conjunta</a><h2 class="mt-3">I-11 · cálculo técnico provisional</h2>
+    <div class="alert alert-warning">@ContinuityIndicatorService.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3"><label>Desde<input class="form-control" type="date" @bind="from" disabled="@busy" /></label><label>Hasta<input class="form-control" type="date" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Consultar</button>@if(view?.Reconciliation.Operational.Followup.Drills.Planning.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@(busy||PeriodChanged)" @onclick="()=>Export(null)">PDF de consulta provisional</button>}</div>
+    @if(view is{}v)
+    {
+        var plan=v.Reconciliation.Operational.Followup.Drills.Planning;
+        @if(PeriodChanged){<div class="alert alert-info">Fechas modificadas: pulse Consultar para actualizar. Los datos que siguen corresponden al periodo mostrado en el resumen.</div>}
+        <pre class="border rounded p-3" style="white-space:pre-wrap">@ContinuityIndicatorService.Summary(v.Result)</pre>
+        <p>Las cifras N/D describen únicamente el inventario conocido. No se aprueban metas ni se acredita población completa. Una recuperación fallida puede tener documentación evaluada en plazo: lea siempre el desempeño separado.</p>
+        <details class="mb-3"><summary>Reglas técnicas versionadas y supuestos pendientes de aceptación institucional</summary><dl><dt>Versión</dt><dd>@v.Result.Rules.Version</dd><dt>Especificación</dt><dd>@v.Result.Rules.SourceReference · SHA-256 @v.Result.Rules.SourceSha256</dd><dt>Fórmula</dt><dd>@v.Result.Rules.Formula</dd><dt>Fechas y cohorte</dt><dd>@v.Result.Rules.Timing</dd><dt>No ejecutado / no recuperado</dt><dd>@v.Result.Rules.NegativeOutcomes</dd><dt>Datos pendientes</dt><dd>@v.Result.Rules.MissingData</dd><dt>Publicación</dt><dd>@v.Result.Rules.Publication</dd></dl></details>
+        <h3>Todos los casos conocidos</h3>
+        @foreach(var c in v.Result.Cases){<details class="border rounded p-3 mb-2"><summary><strong>@c.Source.Type · @c.Source.Code</strong> · @c.Cohort · D @(c.InDenominator?"Sí":"No") · N @(c.InNumerator?"Sí, DOCUMENTAL":"No") · @ContinuityI11Rules.Performance(c.Performance)</summary><pre style="white-space:pre-wrap">@ContinuityIndicatorService.Describe(c)</pre></details>}
+        @if(v.Result.Cases.Count==0){<p>No hay casos conocidos; esto no acredita ausencia de actividad ni equivale a 100%.</p>}
+        @if(plan.CanRecord&&v.Reconciliation.Operational.CanReview)
+        {
+            <h3 class="mt-4">Conservar cálculo provisional</h3><p>Guarda una nueva captura inmutable con reglas, resultado, referencia a fuentes, autor y evidencia verificada. Puede conservar un resultado bloqueado para seguimiento. No aprueba el indicador ni reescribe cálculos previos. No incluya datos de pacientes.</p>
+            <fieldset class="border rounded p-3" disabled="@(busy||PeriodChanged)"><label class="d-block mb-3">Evidencia actual y aprobada que respalda este cálculo<select class="form-select" @bind="evidence"><option value="">Seleccione evidencia</option>@foreach(var d in plan.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-3">Motivo de esta captura<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña actual<input class="form-control" type="password" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label><button class="btn btn-primary" @onclick="Save">Firmar y guardar PROVISIONAL (no aprobar)</button></fieldset>
+        }
+        <h3 class="mt-4">Cálculos conservados de este periodo</h3><p>No se suman periodos solapados. Cada resultado conserva la interpretación y captura de su fecha; no se recalcula al abrirlo. «Fuente coincide» no recertifica la evidencia ni convierte una captura anterior en cierre histórico.</p>
+        @foreach(var c in v.History){var old=ContinuityIndicatorService.Result(c.Entry);<details class="border rounded p-3 mb-2"><summary>@c.Entry.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @c.Entry.RecordedByName · @c.Entry.RuleVersion · fuente @(c.SourceMatches?"coincide":"DESACTUALIZADA") · reglas @(c.RulesMatch?"coinciden":"ANTERIORES")</summary><p>ID @c.Entry.Id; motivo @c.Entry.Reason; huella fuente @c.Entry.SourceFingerprint; evidencia fijada @c.Entry.EvidenceJson</p><pre style="white-space:pre-wrap">@ContinuityIndicatorService.Summary(old)</pre>@foreach(var row in old.Cases){<details><summary>@row.Source.Type · @row.Source.Code</summary><pre style="white-space:pre-wrap">@ContinuityIndicatorService.Describe(row)</pre></details>}@if(plan.CanPrint){<button class="btn btn-outline-secondary" disabled="@(busy||PeriodChanged)" @onclick="()=>Export(c.Entry.Id)">PDF de este cálculo histórico provisional</button>}</details>}
+    }
+</div>
+@code{
+    private I11CalculationView? view;private DateTime? from,to;private bool busy;private Guid? evidence;private string password="",reason="";private string? error,message;
+    private bool PeriodChanged=>view!=null&&(from?.Date!=view.Result.From||to?.Date!=view.Result.To);
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Indicator.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.Result.From;to=view.Result.To;password="";reason="";evidence=null;}
+    private Task Save()=>Work(async()=>{if(view==null||PeriodChanged)return;try{await Indicator.SaveAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Result.From,view.Result.To,ContinuityIndicatorService.Fingerprint(view),evidence,password,reason);}finally{password="";}await Load();message="Cálculo provisional conservado sin aprobar indicador ni modificar fuentes.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null||PeriodChanged)return;var pdf=await Indicator.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Result.From,view.Result.To,ContinuityIndicatorService.Fingerprint(view),id);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la consulta/fuente/reglas/historia: reconsulte y coteje antes de conservar o exportar.";}catch(UnauthorizedAccessException){error="Sin permisos vigentes o cuenta bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"I11 provisional {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

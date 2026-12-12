@@ -1,0 +1,86 @@
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject ServiceDisruptionService Disruptions
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ServiceDisruptionsContent> Logger
+<PageTitle>Interrupciones por prestación - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity/service-calendar">Volver a prestaciones críticas y calendario</a>
+    <h2 class="mt-3">Interrupciones por prestación y alternativas</h2>
+    <p><a class="btn btn-outline-primary" href="/continuity/i10">I-10 · indisponibilidad técnica provisional</a></p>
+    <div class="alert alert-info">@ServiceDisruptionService.Scope</div>
+    <p>No introduzca datos personales/identificadores de pacientes. Una alternativa parcial no equivale a prestación restablecida; use «propuesta/no eficaz» o deje su valoración pendiente.</p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3"><label>Desde<input type="date" class="form-control" @bind="from" disabled="@busy" /></label><label>Hasta<input type="date" class="form-control" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Consultar</button>@if(view?.Calendar.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(null)">PDF consulta e historia</button>}</div>
+    @if(view is{}v)
+    {
+        <p>Periodo consultado @v.Calendar.From.ToString("dd/MM/yyyy") a @v.Calendar.To.ToString("dd/MM/yyyy"). Corte de intervalos @v.CutoffUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Reconsultar para actualizarlo. Versiones actuales; no reconstrucción histórica. Los selectores no cambian la consulta hasta pulsar Consultar.</p>
+        @if(v.Groups.Count==0){<p>Registre primero una prestación y su calendario, con evidencia en el gestor documental.</p>}
+        @foreach(var g in v.Groups)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>@g.Service.Code · @g.Service.Calendar.Name</strong></summary>
+                <p>Minutos de planificación transcurrida al corte: @Minutes(g.ElapsedPlannedMinutes). Unión bruta de episodios: @Minutes(g.Measure?.GrossMinutes). Unión neta tras alternativas: @Minutes(g.Measure?.NetMinutes).</p>
+                <p>Componentes netos: no planificado @Minutes(g.Measure?.UnplannedNetMinutes); planificado @Minutes(g.Measure?.PlannedNetMinutes). No sumarlos si se solapan; la unión combinada evita duplicaciones. No es I-10 ni acredita población completa.</p>
+                <ul>@foreach(var n in g.Notices){<li>@n</li>}</ul>
+                <p>Registros activos con inicio en periodo: @Started(g); registros activos previos que intersectan tramos transcurridos: @Prior(g). Recuento de declaraciones, no episodios institucionales validados. Historia completa debajo, también fuera del periodo.</p>
+                @if(v.Calendar.CanPrint){<button class="btn btn-outline-secondary btn-sm mb-2" disabled="@busy" @onclick="()=>Export(g.Service.Id)">PDF prestación e historia</button>}
+                @foreach(var c in g.Episodes)
+                {
+                    <details class="border-top p-2"><summary>@c.Reference · @(c.Withdrawn?"Retirado":ServiceDisruptionService.Class(c.Form.Classification)) · @(c.CalendarMatches?"Misma revisión de calendario":"Cotejar calendario")</summary><pre style="white-space:pre-wrap">@ServiceDisruptionService.Describe(c.Form)</pre>
+                        @foreach(var e in c.History.Reverse()){<details class="border rounded p-2 mb-2"><summary>Entrada @e.Sequence · @e.Kind · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</summary><p>ID @e.Id; destino @e.TargetEntryId. Motivo @e.Reason</p><pre style="white-space:pre-wrap">@ServiceDisruptionService.DescribeEntry(e)</pre><pre style="white-space:pre-wrap">@ServiceDisruptionService.SourcesText(e)</pre></details>}
+                    </details>
+                }
+            </details>
+        }
+        @if(v.Calendar.CanRecord&&v.Groups.Count>0)
+        {
+            <h3>Registrar interrupción / revisión firmada</h3><p>Registrar un fin o corregir un dato crea una nueva revisión: nunca borra la anterior. Reactivar retiradas y retirar por error son acciones de administrador. La aprobación actual de una evidencia no demuestra por sí sola autorización histórica.</p>
+            <fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Prestación<select class="form-select" @bind="serviceId" @bind:after="SelectService"><option value="">Seleccione prestación</option>@foreach(var g in v.Groups){<option value="@g.Service.Id">@g.Service.Code · @g.Service.Calendar.Name</option>}</select></label>
+                <label class="d-block mb-3">Episodio<select class="form-select" @bind="selected" @bind:after="SelectEpisode"><option value="">Nuevo episodio</option>@foreach(var c in SelectedGroup?.Episodes??[]){<option value="@c.Id">@c.Reference @(c.Withdrawn?"(retirado)":"")</option>}</select></label>
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="Reset"><option value="@ServiceDisruptionKind.RECORDED">Registrar / revisar declaración</option>@if(v.Calendar.CanRetire&&SelectedGroup?.Episodes.Any(c=>c.Id==selected&&!c.Withdrawn)==true){<option value="@ServiceDisruptionKind.WITHDRAWN">Retirar por error (admin; conserva historia)</option>}</select></label>
+                @if(kind==ServiceDisruptionKind.RECORDED)
+                {
+                    <label class="d-block mb-3">Referencia única e inmutable por prestación<input class="form-control" maxlength="80" readonly="@selected.HasValue" @bind="form.Reference" /></label><label class="d-block mb-3">Clasificación<select class="form-select" @bind="form.Classification">@foreach(var c in Enum.GetValues<ServiceDisruptionClass>()){<option value="@c">@ServiceDisruptionService.Class(c)</option>}</select></label>
+                    <label class="d-block mb-3">Causa, alcance e impacto sobre la prestación<textarea class="form-control" maxlength="5000" @bind="form.CauseAndImpact"></textarea></label>
+                    <ServiceInstantInput Label="Inicio observado" @bind-Value="form.StartLocal" @bind-OffsetMinutes="form.StartOffsetMinutes" />
+                    <ServiceInstantInput Label="Fin confirmado (vacío = en curso, recortado al corte)" @bind-Value="form.EndLocal" @bind-OffsetMinutes="form.EndOffsetMinutes" />
+                    <label class="d-block mb-3">Contingencia relacionada (opcional; sin modificarla)<select class="form-select" @bind="form.ContingencyIncidentId"><option value="">Sin vínculo</option>@foreach(var i in v.Contingencies){<option value="@i.Id">@i.Label</option>}</select></label>
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.CalendarReviewed" /> He cotejado alcance, calendario y revisión actual de esta prestación</label><label class="d-block mb-3">Valoración del cambio de calendario (obligatoria si cambió respecto a la revisión anterior)<textarea class="form-control" maxlength="4000" @bind="form.CalendarChangeAssessment"></textarea></label>
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.AlternativesReviewed" /> Valoración completa de alternativas o de su ausencia para todo este episodio e intervalo declarados</label>
+                    <h4>Alternativas ligadas solo a este episodio</h4>
+                    @foreach(var a in form.Alternatives.ToArray())
+                    {
+                        <div class="border rounded p-3 mb-3" @key="a"><label class="d-block mb-2">Código<input class="form-control" maxlength="80" @bind="a.Code" /></label><label class="d-block mb-2">Descripción y alcance<textarea class="form-control" maxlength="2000" @bind="a.Description"></textarea></label><label class="d-block mb-2">Estado<select class="form-select" @bind="a.Status">@foreach(var s in Enum.GetValues<ServiceAlternativeStatus>()){<option value="@s">@ServiceDisruptionService.AlternativeStatus(s)</option>}</select></label>
+                            <ServiceInstantInput Label="Inicio de intervalo de alternativa" @bind-Value="a.StartLocal" @bind-OffsetMinutes="a.StartOffsetMinutes" /><ServiceInstantInput Label="Fin de alternativa (vacío = hasta fin de episodio/corte)" @bind-Value="a.EndLocal" @bind-OffsetMinutes="a.EndOffsetMinutes" />
+                            <label class="d-block mb-2">Referencia de autorización válida durante este intervalo<textarea class="form-control" maxlength="2000" @bind="a.AuthorizationReference"></textarea></label><ServiceInstantInput Label="Fecha declarada de autorización" @bind-Value="a.AuthorizationLocal" @bind-OffsetMinutes="a.AuthorizationOffsetMinutes" />
+                            <label class="d-block mb-2">Evidencia de autorización<select class="form-select" @bind="a.AuthorizationEvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Calendar.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-2">Evidencia de eficacia<select class="form-select" @bind="a.EffectivenessEvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Calendar.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-2"><input type="checkbox" @bind="a.FullScopeConfirmed" /> Confirmo que cubre por completo esta prestación y la causa del episodio durante el intervalo efectivo</label><label class="d-block mb-2">Valoración razonada de autorización, eficacia y alcance<textarea class="form-control" maxlength="4000" @bind="a.Assessment"></textarea></label><button class="btn btn-outline-danger btn-sm" @onclick="()=>form.Alternatives.Remove(a)">Quitar de esta nueva revisión (no borra historia)</button>
+                        </div>
+                    }
+                    <button class="btn btn-outline-primary mb-3" @onclick="()=>form.Alternatives.Add(new())">Añadir intervalo de alternativa</button>
+                }
+                <label class="d-block mb-3">Evidencia de esta declaración/retirada (actual, aprobada, en vigor)<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Calendar.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-3">Responsable y seguimiento<textarea class="form-control" maxlength="4000" @bind="form.ResponsibleAndFollowUp"></textarea></label><label class="d-block mb-3">Motivo de registro/revisión/retirada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña de la cuenta actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label><button class="btn btn-primary" disabled="@(!serviceId.HasValue||from?.Date!=v.Calendar.From||to?.Date!=v.Calendar.To)" @onclick="Record">Firmar y registrar (no activa I-10)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private ServiceDisruptionView? view;private DateTime? from,to;private Guid? serviceId,selected;private ServiceDisruptionKind kind;private ServiceDisruptionForm form=new();private bool busy;private string? error,message;private string password="",reason="";
+    private ServiceDisruptionGroup? SelectedGroup=>view?.Groups.SingleOrDefault(g=>g.Service.Id==serviceId);
+    private static string Minutes(decimal? m)=>m?.ToString("0.##")+ (m.HasValue?" min":"Pendiente");
+    private int Started(ServiceDisruptionGroup g)=>g.Episodes.Count(c=>!c.Withdrawn&&c.Form.StartLocal?.Date>=view!.Calendar.From&&c.Form.StartLocal?.Date<=view.Calendar.To);
+    private int Prior(ServiceDisruptionGroup g)=>g.Episodes.Count(c=>!c.Withdrawn&&c.Form.StartLocal?.Date<view!.Calendar.From&&c.Form.StartUtc.HasValue&&ServiceDisruptionMath.Intersect(new[]{new ServiceUtcInterval(c.Form.StartUtc.Value,c.Form.EndUtc??view.CutoffUtc)},g.Service.Projection?.Windows.Where(w=>w.StartUtc<view.CutoffUtc).Select(w=>new ServiceUtcInterval(w.StartUtc,w.EndUtc<view.CutoffUtc?w.EndUtc:view.CutoffUtc))??[]).Count>0);
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Disruptions.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.Calendar.From;to=view.Calendar.To;serviceId=null;selected=null;kind=ServiceDisruptionKind.RECORDED;Reset();}
+    private void SelectService(){selected=null;SelectEpisode();}
+    private void SelectEpisode(){kind=ServiceDisruptionKind.RECORDED;Reset();}
+    private void Reset(){password="";reason="";form=kind==ServiceDisruptionKind.RECORDED&&SelectedGroup?.Episodes.SingleOrDefault(c=>c.Id==selected) is{}c?JsonSerializer.Deserialize<ServiceDisruptionForm>(JsonSerializer.Serialize(c.Form))!:new();form.CalendarReviewed=false;form.CalendarChangeAssessment="";}
+    private Task Record()=>Work(async()=>{if(view==null||!serviceId.HasValue)return;var c=SelectedGroup?.Episodes.SingleOrDefault(c=>c.Id==selected);try{await Disruptions.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Calendar.From,view.Calendar.To,serviceId.Value,selected,c?.Token??Guid.Empty,ServiceDisruptionService.Fingerprint(view),kind,form,password,reason);}finally{password="";}await Load();message="Revisión firmada conservada; no se ha activado un indicador oficial.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null)return;var pdf=await Disruptions.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Calendar.From,view.Calendar.To,view.CutoffUtc,id,ServiceDisruptionService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="La fuente cambió; actualice la consulta antes de firmar o exportar.";}catch(UnauthorizedAccessException){error="Sin permisos vigentes o cuenta bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Service disruption {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

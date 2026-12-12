@@ -7,6 +7,7 @@ public interface IAuditIntegrityKeyProvider
 {
     byte[] PrimaryKey { get; }
     IReadOnlyList<byte[]> VerificationKeys { get; }
+    AuditRecoveryAnchor? RecoveryAnchor => null;
 }
 
 /// <summary>Loads Base64 HMAC keys from a file kept outside the database and recovery sets.</summary>
@@ -14,6 +15,8 @@ public sealed class AuditIntegrityKeyProvider : IAuditIntegrityKeyProvider
 {
     public byte[] PrimaryKey { get; }
     public IReadOnlyList<byte[]> VerificationKeys { get; }
+    public AuditRecoveryAnchor? RecoveryAnchor { get; }
+    public string RecoveryAnchorPath { get; }
 
     public AuditIntegrityKeyProvider(IConfiguration configuration)
     {
@@ -42,5 +45,13 @@ public sealed class AuditIntegrityKeyProvider : IAuditIntegrityKeyProvider
 
         PrimaryKey = keys[0];
         VerificationKeys = keys;
+        RecoveryAnchorPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(configuration["AuditIntegrity:RecoveryAnchorPath"] ?? Path.Combine(Path.GetDirectoryName(path)!, "audit-recovery-anchor.json")));
+        if (string.Equals(path, RecoveryAnchorPath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("La evidencia de recuperación no puede sustituir el archivo de clave.");
+        if (File.Exists(RecoveryAnchorPath))
+        {
+            if (new FileInfo(RecoveryAnchorPath).Length > 2_000_000) throw new InvalidOperationException("La evidencia externa de recuperación supera el tamaño permitido.");
+            RecoveryAnchor = System.Text.Json.JsonSerializer.Deserialize<AuditRecoveryAnchor>(File.ReadAllText(RecoveryAnchorPath)) ?? throw new InvalidOperationException("Evidencia externa de recuperación vacía.");
+            if (!AuditEnvelopeCrypto.VerifyAnchor(RecoveryAnchor, this)) throw new InvalidOperationException("La firma o el contenido de la evidencia externa de recuperación no es válido.");
+        }
     }
 }

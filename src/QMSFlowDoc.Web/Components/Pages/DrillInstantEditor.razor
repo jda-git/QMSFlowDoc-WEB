@@ -1,0 +1,3 @@
+@using QMSFlowDoc.Domain.Entities
+<ServiceInstantInput Label="@Label" @bind-Value="Value.Local" @bind-OffsetMinutes="Value.OffsetMinutes" />
+@code{[Parameter]public string Label{get;set;}="Hito";[Parameter,EditorRequired]public DrillInstant Value{get;set;}=new();}

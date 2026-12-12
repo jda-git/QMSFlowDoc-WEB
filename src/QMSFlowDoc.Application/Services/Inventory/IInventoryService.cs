@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 
 namespace QMSFlowDoc.Application.Services.Inventory;
 
+public sealed class InventoryValidationException(string message) : Exception(message);
+
 public interface IInventoryService
 {
     Task<IEnumerable<ReagentListDto>> GetReagentsAsync(bool? isActive = null, bool? isLowStock = null);

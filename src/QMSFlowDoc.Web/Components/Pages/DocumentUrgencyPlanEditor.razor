@@ -1,0 +1,17 @@
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+<div class="row g-3">
+<div class="col-md-6"><label for="urg-reason">Motivo urgente y riesgo de esperar</label><textarea id="urg-reason" class="form-control" maxlength="4000" @bind="Model.ReasonAndRisk"></textarea></div>
+<div class="col-md-6"><label for="urg-scope">Alcance y personal afectado</label><textarea id="urg-scope" class="form-control" maxlength="4000" @bind="Model.Scope"></textarea></div>
+<div class="col-12"><label for="urg-safety">Seguridad, validez del método, competencia, autorización y supervisión esenciales</label><textarea id="urg-safety" class="form-control" maxlength="4000" @bind="Model.SafetyAndCompetence"></textarea></div>
+<div class="col-12"><label for="urg-comm">Referencia de instrucciones esenciales y comunicación inmediata comprobadas</label><textarea id="urg-comm" class="form-control" maxlength="4000" @bind="Model.EssentialCommunicationEvidence"></textarea></div>
+<div class="col-12"><label for="urg-pending">Trámites documentales pendientes y plan de regularización, sin aplazar seguridad/competencia</label><textarea id="urg-pending" class="form-control" maxlength="4000" @bind="Model.PendingFormalities"></textarea></div>
+<div class="col-md-4"><label for="urg-owner">Responsable de regularización</label><select id="urg-owner" class="form-select" @bind="Model.ResponsibleStaffId"><option value="@Guid.Empty">Seleccione responsable activo</option>@foreach(var person in Owners) { <option value="@person.Id">@person.Label</option> }</select></div>
+<div class="col-md-4"><label for="urg-valid">Vigencia temporal hasta (día incluido)</label><input id="urg-valid" class="form-control" type="date" @bind="Model.ValidUntil" /></div>
+<div class="col-md-4"><label for="urg-due">Fecha límite de regularización</label><input id="urg-due" class="form-control" type="date" @bind="Model.RegularizeBy" /></div>
+<div class="col-12"><label><input type="checkbox" class="form-check-input me-2" @bind="Model.EssentialSafetyConfirmed" />He comprobado instrucciones esenciales, competencia, autorización y controles de validez antes del uso. Si no hay uso seguro, se suspende la actividad o se activa Continuidad/GEN-008.</label></div>
+</div>
+@code {
+    [Parameter, EditorRequired] public DocumentUrgencyPlan Model { get; set; } = new();
+    [Parameter] public List<DocumentReaderOption> Owners { get; set; } = new();
+}

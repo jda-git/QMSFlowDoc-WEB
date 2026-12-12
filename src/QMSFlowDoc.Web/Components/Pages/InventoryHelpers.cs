@@ -132,10 +132,10 @@ public static class InventoryHelpers
             foreach (var lot in r.AvailableLots.OrderBy(l => l.ExpiryDate))
             {
                 var expStr = lot.ExpiryDate.HasValue ? lot.ExpiryDate.Value.ToString("dd/MM/yyyy") : "N/A";
-                sb.AppendLine($"\"{r.InternalCode ?? ""}\";{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{EscCsv(lot.LotNumber)};{lot.Qty:N0};{expStr}");
+                sb.AppendLine($"{EscCsv(r.InternalCode)};{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{EscCsv(lot.LotNumber)};{lot.Qty:N0};{expStr}");
             }
             if (!r.AvailableLots.Any())
-                sb.AppendLine($"\"{r.InternalCode ?? ""}\";{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};;;(sin stock)");
+                sb.AppendLine($"{EscCsv(r.InternalCode)};{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};;;(sin stock)");
         }
         return sb.ToString();
     }
@@ -219,7 +219,7 @@ public static class InventoryHelpers
         foreach (var r in toOrder)
         {
             var udsAPedir = Math.Max(0m, r.TargetStock - r.TotalStock);
-            sb.AppendLine($"\"{r.InternalCode ?? ""}\";{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{r.TotalStock:N0};{r.TargetStock:N0};{udsAPedir:N0}");
+            sb.AppendLine($"{EscCsv(r.InternalCode)};{EscCsv(r.Name)};{EscCsv(r.Fluorescence)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{r.TotalStock:N0};{r.TargetStock:N0};{udsAPedir:N0}");
         }
         return sb.ToString();
     }
@@ -229,7 +229,10 @@ public static class InventoryHelpers
     public static string EscCsv(string? value)
     {
         if (string.IsNullOrEmpty(value)) return "";
-        if (value.Contains(';') || value.Contains('"') || value.Contains('\n'))
+        // Text fields must not become formulas when the CSV is opened in a spreadsheet.
+        var first = value.TrimStart();
+        if (first.Length > 0 && "=+-@".Contains(first[0]) || value[0] is '\t' or '\r' or '\n') value = "'" + value;
+        if (value.Contains(';') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
             return $"\"{value.Replace("\"", "\"\"")}\"";
         return value;
     }
@@ -418,7 +421,7 @@ public static class InventoryHelpers
             var lastConsStr = r.LastConsumedDate.HasValue 
                 ? $"{r.LastConsumedDate.Value.ToLocalTime():dd/MM/yyyy HH:mm} (-{r.LastConsumedQty:N0})"
                 : "—";
-            sb.AppendLine($"\"{r.InternalCode ?? ""}\";{EscCsv(r.ReagentName)};{EscCsv(r.Fluorescence)};{EscCsv(r.Manufacturer)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{EscCsv(r.LotNumber)};{expStr};{EscCsv(lastConsStr)};{r.HistoricalQty:N2}");
+            sb.AppendLine($"{EscCsv(r.InternalCode)};{EscCsv(r.ReagentName)};{EscCsv(r.Fluorescence)};{EscCsv(r.Manufacturer)};{EscCsv(r.ReagentType)};{EscCsv(r.SupplierName)};{EscCsv(r.LotNumber)};{expStr};{EscCsv(lastConsStr)};{r.HistoricalQty:N2}");
         }
         return sb.ToString();
     }

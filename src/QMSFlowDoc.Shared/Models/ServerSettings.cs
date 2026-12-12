@@ -78,8 +78,7 @@ public static class ServerSettingsService
     /// <summary>Default path for server settings file.</summary>
     public static string DefaultSettingsPath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "QMSFlowDoc", "serversettings.json");
+            QMSFlowDoc.Shared.Services.QmsInstancePaths.StateDirectory, "serversettings.json");
 
     public static ServerSettings Load(string? path = null)
     {

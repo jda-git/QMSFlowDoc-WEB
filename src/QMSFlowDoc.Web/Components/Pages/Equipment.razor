@@ -12,12 +12,16 @@
 @using Microsoft.AspNetCore.Authorization
 @using QMSFlowDoc.Application.Services.Identity
 @using System.Security.Claims
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
 @attribute [Authorize]
 @inject IEquipmentService EquipmentService
 @inject IJSRuntime JS
 @inject IPermissionService PermissionService
 @inject QMSFlowDoc.Application.Services.Quality.IQualityService QualityService
 @inject ILogger<Equipment> Logger
+@inject EquipmentPdfExportService EquipmentPdfs
+@inject AuthenticationStateProvider PdfAuthentication
 
 <PageTitle>Gestión de Equipamiento — QMSFlowDoc</PageTitle>
 
@@ -174,9 +178,13 @@ else
                 <div class="card border-0 shadow-sm rounded-4 bg-white h-100">
                     <div class="card-header bg-white border-0 py-3 px-4 d-flex justify-content-between align-items-center">
                         <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-list-stars text-primary me-2"></i>Inventario de Equipamiento</h5>
-                        <span class="badge bg-light text-dark rounded-pill">@filteredEquipments.Count() equipos</span>
+                        <div class="d-flex align-items-center gap-2">
+                            @if(canPrint){<button class="btn btn-outline-primary btn-sm" disabled="@pdfBusy" @onclick="ExportEquipmentListAsync">PDF listado filtrado</button>}
+                            <span class="badge bg-light text-dark rounded-pill">@filteredEquipments.Count() equipos</span>
+                        </div>
                     </div>
                     <div class="card-body p-0">
+                        @if(pdfError!=null){<div class="alert alert-danger m-3" role="alert">@pdfError</div>}
                         <!-- Search & Advanced Filters -->
                         <div class="px-4 py-3 bg-light border-bottom border-top border-light d-flex flex-column gap-2">
                             <div class="row g-2">
@@ -309,9 +317,10 @@ else
                                 <small class="text-muted">@details.Equipment.Name (@details.Equipment.InternalId)</small>
                             </div>
                             <div class="d-flex gap-1 no-print">
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="PrintSheet" title="Imprimir Ficha Completa">
-                                    <i class="bi bi-printer-fill me-1"></i>Imprimir
-                                </button>
+                                @if(canPrint){<button class="btn btn-outline-secondary btn-sm" disabled="@pdfBusy" @onclick="PrintSheet" title="Descargar el expediente completo, no solo los registros visibles">
+                                    <i class="bi bi-file-earmark-pdf me-1"></i>PDF expediente completo
+                                </button>}
+                                @if(canPrint){<button class="btn btn-outline-primary btn-sm" disabled="@pdfBusy" @onclick="OpenIndividualPdfAsync">PDF actuación individual</button>}
                                 @if (canEdit)
                                 {
                                     <button class="btn btn-outline-primary btn-sm" @onclick="OpenEditModal">
@@ -954,6 +963,35 @@ else
             </div>
         </div>
     </div>
+
+    @if(showIndividualPdf && canPrint)
+    {
+        <div class="modal fade show d-block bg-dark bg-opacity-50 no-print" tabindex="-1" role="dialog" aria-modal="true" aria-label="PDF de actuación individual">
+            <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content rounded-4 border-0 shadow-lg">
+                <div class="modal-header"><h5 class="modal-title">PDF de actuación individual</h5><button type="button" class="btn-close" disabled="@pdfBusy" @onclick="()=>showIndividualPdf=false" aria-label="Cerrar"></button></div>
+                <div class="modal-body">
+                    <p><strong>Equipo:</strong> @individualPdfEquipmentLabel <span class="small text-muted">(@individualPdfEquipmentId)</span></p>
+                    <label class="form-label" for="eqPdfKind">Tipo de registro</label>
+                    <select id="eqPdfKind" class="form-select mb-3" value="@individualPdfKind" @onchange="IndividualPdfKindChangedAsync" disabled="@(pdfBusy||individualPdfLoading)">
+                        @foreach(var kind in Enum.GetValues<EquipmentRecordKind>()){<option value="@kind">@EquipmentPdfExportService.RecordLabel(kind)</option>}
+                    </select>
+                    @if(individualPdfLoading){<p role="status">Consultando registros…</p>}
+                    else
+                    {
+                        <label class="form-label" for="eqPdfRecord">Registro (@individualPdfOptions.Count encontrados)</label>
+                        <select id="eqPdfRecord" class="form-select" @bind="individualPdfRecordId" disabled="@(pdfBusy||individualPdfOptions.Count==0)">
+                            <option value="">Seleccione el registro concreto</option>
+                            @foreach(var option in individualPdfOptions){<option value="@option.Id">@option.Label</option>}
+                        </select>
+                        @if(individualPdfOptions.Count==0){<p class="text-muted mt-2">No hay registros de este tipo para el equipo indicado.</p>}
+                    }
+                    <p class="small text-muted mt-3">Incluye históricos, anulados o inactivos. Orden por fecha registrada descendente e ID; fecha ausente al final. Es una copia de consulta, no una aprobación, rehabilitación o habilitación. No incorpora anexos ni otras actuaciones.</p>
+                    @if(pdfError!=null){<div class="alert alert-danger" role="alert">@pdfError</div>}
+                </div>
+                <div class="modal-footer"><button class="btn btn-light" disabled="@pdfBusy" @onclick="()=>showIndividualPdf=false">Cerrar</button><button class="btn btn-primary" disabled="@(pdfBusy||individualPdfLoading||!individualPdfRecordId.HasValue)" @onclick="ExportIndividualPdfAsync">Descargar PDF individual</button></div>
+            </div></div>
+        </div>
+    }
 
     <!-- MODAL 1: Create / Edit Equipment -->
     @if (showCreateEditModal)
@@ -2017,6 +2055,13 @@ else
     private bool canEdit = false;
     private bool canDelete = false;
     private bool canPrint = false;
+    private bool pdfBusy;
+    private string? pdfError;
+    private bool showIndividualPdf,individualPdfLoading;
+    private Guid? individualPdfEquipmentId,individualPdfRecordId;
+    private string individualPdfEquipmentLabel="";
+    private EquipmentRecordKind individualPdfKind=EquipmentRecordKind.MAINTENANCE;
+    private List<EquipmentRecordOption> individualPdfOptions=new();
 
     private List<EquipmentListDto> equipments = new();
     private EquipmentDashboardDto dashboard = new();
@@ -2082,7 +2127,7 @@ else
              (e.InternalId ?? "").Contains(searchTerm, StringComparison.OrdinalIgnoreCase) || 
              (e.SerialNumber ?? "").Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) &&
              (string.IsNullOrWhiteSpace(filterCriticidad) || e.Criticidad.ToString() == filterCriticidad) &&
-             (string.IsNullOrWhiteSpace(filterStatus) || e.Status.ToString() == filterStatus) &&
+             (string.IsNullOrWhiteSpace(filterStatus) || Enum.TryParse<EquipmentStatus>(filterStatus,out var selectedStatus) && e.Status==selectedStatus) &&
              (string.IsNullOrWhiteSpace(filterAptitude) || e.Aptitude.ToString() == filterAptitude) &&
              (string.IsNullOrWhiteSpace(filterCategory) || MatchesCategory(e, filterCategory)) &&
              (!showOnlyAlerts || e.ActiveAlertCount > 0)
@@ -2847,14 +2892,50 @@ else
         }
     }
 
-    private async Task PrintSheet()
+    private async Task OpenIndividualPdfAsync()
     {
-        if (!canPrint)
+        if(pdfBusy||individualPdfLoading||!selectedId.HasValue||details==null)return;
+        individualPdfEquipmentId=selectedId;individualPdfEquipmentLabel=details.Equipment.Name;
+        individualPdfKind=EquipmentRecordKind.MAINTENANCE;showIndividualPdf=true;
+        await LoadIndividualPdfOptionsAsync();
+    }
+    private async Task IndividualPdfKindChangedAsync(ChangeEventArgs args)
+    {
+        if(Enum.TryParse<EquipmentRecordKind>(args.Value?.ToString(),out var kind)&&Enum.IsDefined(kind))
+        {individualPdfKind=kind;await LoadIndividualPdfOptionsAsync();}
+    }
+    private async Task LoadIndividualPdfOptionsAsync()
+    {
+        if(individualPdfLoading||!individualPdfEquipmentId.HasValue)return;
+        var equipmentId=individualPdfEquipmentId.Value;var kind=individualPdfKind;
+        individualPdfLoading=true;individualPdfOptions=new();individualPdfRecordId=null;pdfError=null;
+        try
         {
-            await JS.InvokeVoidAsync("alert", "No tiene permisos para imprimir.");
-            return;
+            var options=await EquipmentPdfs.ListRecordsAsync((await PdfAuthentication.GetAuthenticationStateAsync()).User,equipmentId,kind);
+            if(showIndividualPdf&&individualPdfEquipmentId==equipmentId&&individualPdfKind==kind)individualPdfOptions=options.ToList();
         }
-        await JS.InvokeVoidAsync("window.print");
+        catch(UnauthorizedAccessException){pdfError="Se requieren lectura e impresión vigentes de Equipamiento y cuenta activa/no bloqueada.";}
+        catch(DocumentWorkflowException ex){pdfError=ex.Message;}
+        catch(Exception ex){pdfError=SafeError(ex,"listing individual equipment PDF records");}
+        finally{individualPdfLoading=false;}
+    }
+    private Task ExportIndividualPdfAsync()=>individualPdfEquipmentId.HasValue&&individualPdfRecordId.HasValue?
+        ExportPdfAsync(new(individualPdfEquipmentId,RecordKind:individualPdfKind,RecordId:individualPdfRecordId)):Task.CompletedTask;
+    private Task ExportEquipmentListAsync()=>ExportPdfAsync(new(Search:searchTerm,Criticality:filterCriticidad,Category:filterCategory,Status:filterStatus,Aptitude:filterAptitude,OnlyAlerts:showOnlyAlerts));
+    private Task PrintSheet()=>selectedId.HasValue?ExportPdfAsync(new(selectedId)):Task.CompletedTask;
+    private async Task ExportPdfAsync(EquipmentPdfRequest request)
+    {
+        if(pdfBusy)return;
+        pdfBusy=true;pdfError=null;
+        try
+        {
+            var result=await EquipmentPdfs.ExportAsync((await PdfAuthentication.GetAuthenticationStateAsync()).User,request);
+            await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
+        }
+        catch(DocumentWorkflowException ex){pdfError=ex.Message;}
+        catch(UnauthorizedAccessException){pdfError="Se requieren lectura e impresión vigentes de Equipamiento y cuenta activa/no bloqueada.";}
+        catch(Exception ex){pdfError=SafeError(ex,"exporting equipment PDF");}
+        finally{pdfBusy=false;}
     }
 
     private string SafeError(Exception exception, string operation)

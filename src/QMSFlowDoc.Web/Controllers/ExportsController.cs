@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using QMSFlowDoc.Application.Services.Identity;
 using QMSFlowDoc.Domain.Entities;
 using QMSFlowDoc.Infrastructure.Persistence;
+using QMSFlowDoc.Web.Services;
+using QMSFlowDoc.Infrastructure.Services.Documents;
+using QMSFlowDoc.Application.Services.Documents;
 
 namespace QMSFlowDoc.Web.Controllers
 {
@@ -13,29 +15,33 @@ namespace QMSFlowDoc.Web.Controllers
     {
         private readonly IConfiguration _configuration;
         private readonly IWebHostEnvironment _environment;
-        private readonly IPermissionService _permissionService;
         private readonly QmsDbContext _context;
+        private readonly ControlledRecordAccessService _access;
 
         public ExportsController(
             IConfiguration configuration,
             IWebHostEnvironment environment,
-            IPermissionService permissionService,
-            QmsDbContext context)
+            QmsDbContext context,
+            ControlledRecordAccessService access)
         {
             _configuration = configuration;
             _environment = environment;
-            _permissionService = permissionService;
             _context = context;
+            _access = access;
         }
 
         [HttpGet("{fileName}")]
         public async Task<IActionResult> Download(string fileName)
         {
-            var permissions = await _permissionService.GetPermissionsForUserAsync(User, "Quality");
-            if (!permissions.CanRead)
+            ControlledRecordActor actor;
+            try
             {
-                return Forbid();
+                actor = await _access.RequireAsync(User, "Quality", p => p.CanPrint);
+                var user = await DocumentControlSupport.PermissionAsync(_context, actor.UserId, "Quality", p => p.CanPrint);
+                if (user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow) return Forbid();
             }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+            catch (DocumentWorkflowException) { return Forbid(); }
 
             if (string.IsNullOrWhiteSpace(fileName) ||
                 Path.GetFileName(fileName) != fileName ||
@@ -60,7 +66,13 @@ namespace QMSFlowDoc.Web.Controllers
                 return NotFound("Informe no encontrado.");
             }
 
-            await LogExportAccessAsync(fileName);
+            try
+            {
+                var user = await DocumentControlSupport.PermissionAsync(_context, actor.UserId, "Quality", p => p.CanPrint);
+                if (user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow) return Forbid();
+                await LogExportAccessAsync(fileName, user.Id, DocumentControlSupport.Name(user));
+            }
+            catch (DocumentWorkflowException) { return Forbid(); }
             return PhysicalFile(resolvedPath, GetContentType(fileName), fileName);
         }
 
@@ -94,13 +106,14 @@ namespace QMSFlowDoc.Web.Controllers
             return Path.Combine(_environment.ContentRootPath, "App_Data", "Exports");
         }
 
-        private async Task LogExportAccessAsync(string fileName)
+        private async Task LogExportAccessAsync(string fileName, Guid userId, string userName)
         {
             _context.AuditLogs.Add(new AuditLog
             {
                 Id = Guid.NewGuid(),
                 Timestamp = DateTime.UtcNow,
-                UserName = User.Identity?.Name ?? "Usuario web",
+                UserId = userId,
+                UserName = userName,
                 Action = "DOWNLOAD",
                 EntityType = "ImprovementExport",
                 Details = $"Descarga de informe de mejora continua: {fileName}",

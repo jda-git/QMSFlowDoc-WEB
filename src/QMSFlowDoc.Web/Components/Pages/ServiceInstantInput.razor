@@ -1,0 +1,10 @@
+<div class="row mb-2"><label class="col-md-7">@Label (Madrid)<input type="datetime-local" step="1" class="form-control" @bind="Value" @bind:format="yyyy-MM-ddTHH:mm:ss" @bind:after="NotifyDate" /></label><label class="col-md-5">Desplazamiento<select class="form-select" @bind="OffsetMinutes" @bind:after="NotifyOffset"><option value="">Automático solo si hora no ambigua</option><option value="60">UTC+01:00</option><option value="120">UTC+02:00</option></select></label></div>
+@code{
+    [Parameter]public string Label{get;set;}="Fecha/hora";
+    [Parameter]public DateTime? Value{get;set;}
+    [Parameter]public EventCallback<DateTime?> ValueChanged{get;set;}
+    [Parameter]public int? OffsetMinutes{get;set;}
+    [Parameter]public EventCallback<int?> OffsetMinutesChanged{get;set;}
+    private Task NotifyDate()=>ValueChanged.InvokeAsync(Value);
+    private Task NotifyOffset()=>OffsetMinutesChanged.InvokeAsync(OffsetMinutes);
+}

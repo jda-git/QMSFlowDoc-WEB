@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>QMSFlowDoc-Setup-win-x64</AssemblyName>
+    <ApplicationManifest>setup.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+    <EmbeddedResource Include="$(QmsServerPayload)" LogicalName="QMSFlowDoc.ServerPayload.zip" Condition="'$(QmsServerPayload)' != ''" />
+  </ItemGroup>
+  <Target Name="RequirePayload" BeforeTargets="Publish">
+    <Error Condition="'$(QmsServerPayload)' == '' or !Exists('$(QmsServerPayload)')" Text="Use Build-ServerSetup.ps1 para generar el contenido autónomo del instalador." />
+  </Target>
+</Project>

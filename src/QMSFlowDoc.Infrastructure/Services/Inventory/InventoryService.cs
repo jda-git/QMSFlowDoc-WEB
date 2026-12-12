@@ -49,6 +49,7 @@ public class InventoryService : IInventoryService
                 r.ReorderQty,
                 r.Fluorescence,
                 r.InternalCode,
+                r.DefaultLocationId,
                 Lots = r.Lots.Select(l => new
                 {
                     l.Id,
@@ -90,6 +91,7 @@ public class InventoryService : IInventoryService
                 ReorderQty = r.ReorderQty,
                 Fluorescence = r.Fluorescence,
                 InternalCode = r.InternalCode,
+                DefaultLocationId = r.DefaultLocationId,
                 NearestExpiry = nearestExpiry,
                 ExpiryStatus = expiryStatus,
                 AvailableLots = activeLots.Select(l => new LotSummaryDto
@@ -191,6 +193,13 @@ public class InventoryService : IInventoryService
 
     public async Task<List<ReagentLot>?> RegisterLotAsync(RegisterLotRequest request)
     {
+        var actor = RequireMovementActor(request.UserId);
+        var reagent = await _context.Reagents.AsNoTracking()
+            .Where(r => r.Id == request.ReagentId)
+            .Select(r => new { r.DefaultLocationId })
+            .SingleOrDefaultAsync();
+        if (reagent is null) return null;
+
         // Check if there is an existing active lot with same LotNumber and ExpiryDate for this Reagent
         var existingLot = await _context.ReagentLots
             .FirstOrDefaultAsync(l => l.ReagentId == request.ReagentId 
@@ -199,6 +208,9 @@ public class InventoryService : IInventoryService
 
         if (existingLot != null)
         {
+            if (request.LocationId.HasValue && request.LocationId != existingLot.LocationId)
+                throw new InventoryValidationException("El lote ya está registrado en otra ubicación o sin asignar. Seleccione «Por defecto» para conservar su ubicación registrada; no se trasladan las existencias con esta entrada.");
+
             existingLot.ReceivedQty += request.ReceivedQty;
             existingLot.AvailableQty += request.ReceivedQty;
             
@@ -213,6 +225,7 @@ public class InventoryService : IInventoryService
                 Id = Guid.NewGuid(),
                 ReagentId = request.ReagentId,
                 ReagentLotId = existingLot.Id,
+                UserId = actor,
                 Qty = request.ReceivedQty,
                 MovementType = InventoryMovementType.IN,
                 Reason = $"Lote {request.LotNumber} adicionado (Fusión con lote existente)",
@@ -220,11 +233,15 @@ public class InventoryService : IInventoryService
             };
             _context.InventoryMovements.Add(movement);
 
-            await LogAuditAsync("REGISTER_LOT_ADDITION", "ReagentLot", existingLot.Id, $"Adición de stock a lote existente: {existingLot.LotNumber} (+{request.ReceivedQty} uds.)", request.UserId, "Sistema");
+            await LogAuditAsync("REGISTER_LOT_ADDITION", "ReagentLot", existingLot.Id, $"Adición de stock a lote existente: {existingLot.LotNumber} (+{request.ReceivedQty} uds.)", actor, "Sistema");
             await _context.SaveChangesAsync();
         }
         else
         {
+            var locationId = request.LocationId ?? reagent.DefaultLocationId;
+            if (locationId.HasValue && !await _context.StorageLocations.AnyAsync(l => l.Id == locationId))
+                throw new InventoryValidationException("La ubicación seleccionada ya no existe. Actualice Inventario y vuelva a seleccionarla.");
+
             var lot = new ReagentLot
             {
                 Id = Guid.NewGuid(),
@@ -234,7 +251,7 @@ public class InventoryService : IInventoryService
                 AvailableQty = request.ReceivedQty,
                 ExpiryDate = request.ExpiryDate,
                 ReceivedDate = request.ReceivedDate,
-                LocationId = request.LocationId,
+                LocationId = locationId,
                 Status = LotStatus.QUARANTINE,
                 CreatedAt = DateTime.UtcNow,
                 PanelId = request.PanelId
@@ -246,6 +263,7 @@ public class InventoryService : IInventoryService
                 Id = Guid.NewGuid(),
                 ReagentId = request.ReagentId,
                 ReagentLotId = lot.Id,
+                UserId = actor,
                 Qty = request.ReceivedQty,
                 MovementType = InventoryMovementType.IN,
                 Reason = $"Lote {request.LotNumber} registrado en cuarentena - pendiente de liberación",
@@ -253,7 +271,9 @@ public class InventoryService : IInventoryService
             };
             _context.InventoryMovements.Add(movement);
  
-            await LogAuditAsync("REGISTER_LOT", "ReagentLot", lot.Id, $"Lote registrado en cuarentena: {lot.LotNumber} para reactivo {request.ReagentId}", request.UserId, "Sistema");
+            await LogAuditAsync("REGISTER_LOT", "ReagentLot", lot.Id,
+                $"Lote registrado en cuarentena: {lot.LotNumber} para reactivo {request.ReagentId}. Ubicación: {locationId?.ToString() ?? "sin asignar"}.",
+                actor, "Sistema");
             await _context.SaveChangesAsync();
         }
 
@@ -265,8 +285,11 @@ public class InventoryService : IInventoryService
 
     public async Task<bool> AdjustStockAsync(AdjustStockRequest request)
     {
+        var actor = RequireMovementActor(request.UserId);
         var lot = await _context.ReagentLots.FindAsync(request.ReagentLotId);
         if (lot == null) return false;
+        var priorStatus = lot.Status;
+        var isUse = request.Qty < 0 && request.MovementType == QMSFlowDoc.Shared.Models.InventoryMovementType.OUT;
 
         // Validaciones estrictas ISO 15189 para salidas de stock (consumo clínico)
         if (request.Qty < 0)
@@ -300,12 +323,18 @@ public class InventoryService : IInventoryService
                 ? LotStatus.EXPIRED 
                 : LotStatus.CONSUMED;
         }
+        else if (isUse && lot.Status == LotStatus.RELEASED)
+        {
+            // Inventory counts vials. A consumption does not establish an opening date.
+            lot.Status = LotStatus.IN_USE;
+        }
 
         var movement = new InventoryMovement
         {
             Id = Guid.NewGuid(),
             ReagentId = lot.ReagentId,
             ReagentLotId = lot.Id,
+            UserId = actor,
             Qty = request.Qty,
             MovementType = (InventoryMovementType)request.MovementType,
             Reason = request.Reason,
@@ -314,12 +343,14 @@ public class InventoryService : IInventoryService
         };
         _context.InventoryMovements.Add(movement);
 
-        await LogAuditAsync("ADJUST_STOCK", "ReagentLot", lot.Id, $"Stock ajustado en {request.Qty} unidades ({request.MovementType}). Motivo: {request.Reason}", request.UserId, "Sistema");
+        var transition = priorStatus == lot.Status ? "" : $" Estado: {priorStatus} → {lot.Status}.";
+        await LogAuditAsync("ADJUST_STOCK", "ReagentLot", lot.Id, $"Stock ajustado en {request.Qty} unidades ({request.MovementType}). Motivo: {request.Reason}.{transition}", actor, "Sistema");
         return await _context.SaveChangesAsync() > 0;
     }
 
     public async Task<bool> ReleaseLotAsync(ReleaseLotRequest request)
     {
+        var actor = RequireMovementActor(request.UserId);
         var lot = await _context.ReagentLots.FindAsync(request.LotId);
         if (lot == null) return false;
 
@@ -329,7 +360,7 @@ public class InventoryService : IInventoryService
         }
 
         lot.Status = LotStatus.RELEASED;
-        lot.ReleaseByUserId = request.UserId;
+        lot.ReleaseByUserId = actor;
         lot.ReleaseAt = DateTime.UtcNow;
 
         var movement = new InventoryMovement
@@ -337,6 +368,7 @@ public class InventoryService : IInventoryService
             Id = Guid.NewGuid(),
             ReagentId = lot.ReagentId,
             ReagentLotId = lot.Id,
+            UserId = actor,
             Qty = 0,
             MovementType = InventoryMovementType.ADJUST,
             Reason = $"Liberación de cuarentena. Criterios: {request.AcceptanceCriteria}",
@@ -345,12 +377,13 @@ public class InventoryService : IInventoryService
         };
         _context.InventoryMovements.Add(movement);
 
-        await LogAuditAsync("RELEASE_LOT", "ReagentLot", lot.Id, $"Lote {lot.LotNumber} liberado de cuarentena. Criterios: {request.AcceptanceCriteria}", request.UserId, request.UserName);
+        await LogAuditAsync("RELEASE_LOT", "ReagentLot", lot.Id, $"Lote {lot.LotNumber} liberado de cuarentena. Criterios: {request.AcceptanceCriteria}", actor, request.UserName);
         return await _context.SaveChangesAsync() > 0;
     }
 
     public async Task<bool> UpdateLotStatusAsync(Guid lotId, LotStatus newStatus, Guid? userId, string username)
     {
+        var actor = RequireMovementActor(userId);
         var lot = await _context.ReagentLots.FindAsync(lotId);
         if (lot == null) return false;
 
@@ -368,6 +401,7 @@ public class InventoryService : IInventoryService
             Id = Guid.NewGuid(),
             ReagentId = lot.ReagentId,
             ReagentLotId = lot.Id,
+            UserId = actor,
             Qty = 0,
             MovementType = InventoryMovementType.ADJUST,
             Reason = $"Estado de lote cambiado de {oldStatus} a {newStatus}",
@@ -375,7 +409,7 @@ public class InventoryService : IInventoryService
         };
         _context.InventoryMovements.Add(movement);
 
-        await LogAuditAsync("LOT_STATUS_CHANGE", "ReagentLot", lot.Id, $"Estado de lote cambiado de {oldStatus} a {newStatus}", userId, username);
+        await LogAuditAsync("LOT_STATUS_CHANGE", "ReagentLot", lot.Id, $"Estado de lote cambiado de {oldStatus} a {newStatus}", actor, username);
         return await _context.SaveChangesAsync() > 0;
     }
 
@@ -394,7 +428,9 @@ public class InventoryService : IInventoryService
     public async Task<List<InventoryMovementDto>> GetMovementsAsync(
         DateTime? from, DateTime? to, InventoryMovementType? type, Guid? reagentId)
     {
-        var query = _context.InventoryMovements
+        // A historical movement is not withdrawn when its reagent is archived.
+        // This read-only ledger keeps archived reference metadata, not operational stock eligibility.
+        var query = _context.InventoryMovements.IgnoreQueryFilters()
             .Include(m => m.Reagent)
             .Include(m => m.ReagentLot)
             .AsQueryable();
@@ -429,65 +465,15 @@ public class InventoryService : IInventoryService
 
     public async Task<IEnumerable<StorageLocation>> GetStorageLocationsAsync()
     {
-        return await _context.StorageLocations.OrderBy(l => l.Name).ToListAsync();
+        return await _context.StorageLocations.AsNoTracking().OrderBy(l => l.Name).ToListAsync();
     }
 
     public async Task<IEnumerable<Supplier>> GetSuppliersAsync()
     {
-        await SyncSuppliersFromLatestEvaluationsAsync();
-        return await _context.Suppliers.Where(s => !s.IsDeleted).OrderBy(s => s.Name).ToListAsync();
-    }
-
-    private async Task SyncSuppliersFromLatestEvaluationsAsync()
-    {
-        var suppliers = await _context.Suppliers.Where(s => !s.IsDeleted).ToListAsync();
-        if (!suppliers.Any()) return;
-
-        var supplierIds = suppliers.Select(s => s.Id).ToList();
-        var evaluations = await _context.SupplierEvaluations
-            .Where(e => supplierIds.Contains(e.SupplierId))
-            .ToListAsync();
-
-        var bySupplierId = evaluations
-            .GroupBy(e => e.SupplierId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderByDescending(e => e.EvaluationDate).ThenByDescending(e => e.CreatedAt).First());
-        var hasChanges = false;
-        foreach (var supplier in suppliers)
-        {
-            if (!bySupplierId.TryGetValue(supplier.Id, out var evaluation))
-            {
-                if (supplier.LastEvaluationDate.HasValue ||
-                    supplier.NextEvaluationDate.HasValue ||
-                    supplier.QualityStatus != SupplierQualityStatus.PENDIENTE)
-                {
-                    supplier.LastEvaluationDate = null;
-                    supplier.NextEvaluationDate = null;
-                    supplier.QualityStatus = SupplierQualityStatus.PENDIENTE;
-                    supplier.UpdatedAt = DateTime.UtcNow;
-                    hasChanges = true;
-                }
-                continue;
-            }
-
-            var status = MapSupplierEvaluationToQualityStatus(evaluation);
-            if (supplier.LastEvaluationDate != evaluation.EvaluationDate ||
-                supplier.NextEvaluationDate != evaluation.NextEvaluationDate ||
-                supplier.QualityStatus != status)
-            {
-                supplier.LastEvaluationDate = evaluation.EvaluationDate;
-                supplier.NextEvaluationDate = evaluation.NextEvaluationDate;
-                supplier.QualityStatus = status;
-                supplier.UpdatedAt = DateTime.UtcNow;
-                hasChanges = true;
-            }
-        }
-
-        if (hasChanges)
-        {
-            await _context.SaveChangesAsync();
-        }
+        var suppliers=await _context.Suppliers.AsNoTracking().OrderBy(s=>s.Name).ToListAsync();
+        var scopes=await _context.SupplierQualificationScopes.AsNoTracking().Include(s=>s.Assessments).ToListAsync();
+        foreach(var supplier in suppliers)SupplierQualificationSummary.Apply(supplier,scopes,DateTime.Today);
+        return suppliers;
     }
 
     public async Task<Supplier?> CreateSupplierAsync(Supplier supplier)
@@ -560,6 +546,8 @@ public class InventoryService : IInventoryService
 
     public async Task<bool> DeleteSupplierAsync(Guid id)
     {
+        if(await _context.SupplierQualificationScopes.AnyAsync(s=>s.SupplierId==id))
+            throw new InvalidOperationException("El proveedor tiene expediente de cualificación. Conserve su identidad y documente suspensión o retirada del alcance en Proveedores; no se oculta su historial.");
         var supplier = await _context.Suppliers.FindAsync(id);
         if (supplier == null || supplier.IsDeleted)
         {
@@ -584,26 +572,6 @@ public class InventoryService : IInventoryService
         "No aprobado" => SupplierQualityStatus.NO_APTO,
         _ => SupplierQualityStatus.PENDIENTE
     };
-
-    private static SupplierQualityStatus MapSupplierEvaluationToQualityStatus(SupplierEvaluation evaluation)
-    {
-        if (evaluation.Decision == "Aprobado con restricciones" && evaluation.IsApproved)
-        {
-            return SupplierQualityStatus.EN_OBSERVACION;
-        }
-
-        if (!evaluation.IsApproved && evaluation.Decision == "Reevaluar")
-        {
-            return SupplierQualityStatus.EVALUACION_CADUCADA;
-        }
-
-        if (!evaluation.IsApproved)
-        {
-            return SupplierQualityStatus.NO_APTO;
-        }
-
-        return MapSupplierDecisionToQualityStatus(evaluation.Decision);
-    }
 
     public async Task<List<ActiveReagentDto>> GetActiveReagentsAsync(DateTime date)
     {
@@ -755,7 +723,10 @@ public class InventoryService : IInventoryService
         return result.OrderBy(r => r.InternalCode ?? r.ReagentName).ToList();
     }
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string username)
+    private static Guid RequireMovementActor(Guid? id) => id is { } actor && actor != Guid.Empty
+        ? actor : throw new InventoryValidationException("No se pudo identificar al usuario del movimiento. Vuelva a iniciar sesión.");
+
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string username)
     {
         var audit = new AuditLog
         {
@@ -771,5 +742,6 @@ public class InventoryService : IInventoryService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask;
     }
 }

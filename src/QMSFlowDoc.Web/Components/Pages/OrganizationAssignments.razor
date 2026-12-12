@@ -1,0 +1,268 @@
+@page "/staff/organization"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@inject OrganizationAssignmentService Records
+@inject OrganizationAssignmentPdfService PdfReports
+@inject OrganizationPeriodicReviewService PeriodicReviews
+@inject DocumentReadingService Laboratory
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<OrganizationAssignments> Logger
+
+<PageTitle>Organización y funciones críticas - QMSFlowDoc</PageTitle>
+
+<section class="p-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
+        <div><h3 class="fw-bold">Organización y funciones críticas</h3><p class="text-muted mb-1">REG-CIT-GEN-001-01 · Titularidad, suplencias, autoridad, aceptación y vigencia.</p><a href="/staff" class="small">Personal y Formación</a></div>
+        @if (actor?.Permissions.CanCreate == true) { <button class="btn btn-primary" @onclick="NewDraft" disabled="@busy">Nueva designación</button> }
+    </div>
+    <p class="alert alert-info small">Una designación organizativa no concede por sí misma autorizaciones técnicas. Las aceptaciones firmadas y el acto de nombramiento se adjuntan como PDF al Gestor Documental y aquí se selecciona su versión aprobada.</p>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (message is not null) { <div class="alert alert-success" role="status">@message</div> }
+    @if (actor?.Permissions.CanRead != true)
+    {
+        <div class="alert alert-warning">No tiene permiso para consultar el registro organizativo. Solicite acceso a Organización en Configuración.</div>
+    }
+    else
+    {
+        <fieldset class="border-0 p-0" disabled="@busy">
+        <p>Seguimiento de los registros cargados, sin aplicar filtros: @records.Count revisiones; @activeCount designaciones aprobadas en su intervalo nominal; @overdueCount con coherencia vencida; @warningCount con avisos de metadatos. No equivale a cobertura global de funciones, disponibilidad real ni indicador I-09.</p>
+        <button class="btn btn-outline-secondary mb-3" @onclick="RefreshAsync">Actualizar seguimiento</button>
+        <div class="d-flex align-items-end flex-wrap gap-3 mb-3">
+            <div class="flex-grow-1"><label class="form-label" for="org-search">Buscar función o profesional</label><input id="org-search" class="form-control" @bind="search" @bind:event="oninput" /></div>
+            <label class="form-check-label mb-2"><input class="form-check-input me-2" type="checkbox" @bind="includeHistory" />Incluir revisiones sustituidas, revocadas y anuladas</label>
+            <label class="form-check-label mb-2"><input class="form-check-input me-2" type="checkbox" @bind="onlyAttention" />Solo designaciones aprobadas con avisos o seguimiento/vigencia vencidos</label>
+            @if (actor.Permissions.CanPrint) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF del listado filtrado</button> }
+        </div>
+        @if (overdueCount > 0) { <div class="alert alert-warning">@overdueCount designación(es) aprobada(s) con revisión vencida. Revisar su cobertura y vigencia.</div> }
+        <div class="table-responsive border rounded mb-4" style="max-height:500px;overflow:auto">
+            <table class="table table-hover align-middle mb-0"><thead class="table-light sticky-top"><tr><th>Registro / revisión</th><th>Función</th><th>Titular / suplente</th><th>Vigencia / revisión</th><th>Estado</th><th></th></tr></thead><tbody>
+                @foreach (var item in FilteredRecords)
+                {
+                    <tr><td><small>@item.RecordNumber</small><br /><strong>v@item.Version</strong></td><td>@item.FunctionName</td><td>@item.HolderName<br /><small class="text-muted">@(item.SubstituteName ?? "Sin suplente")</small></td><td>@item.EffectiveFrom.ToString("dd/MM/yyyy") - @(item.EffectiveUntil?.ToString("dd/MM/yyyy") ?? "Sin fecha final")<br /><small>Coherencia: @OrganizationPeriodicReviewService.Due(item).ToString("dd/MM/yyyy")</small></td><td>@OrganizationAssignmentPdfService.StatusLabel(item)</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(item.Id)">Ver ficha</button></td></tr>
+                }
+                @if (!FilteredRecords.Any()) { <tr><td colspan="6" class="text-muted text-center p-4">Sin registros para este filtro.</td></tr> }
+            </tbody></table>
+        </div>
+
+        @if (showEditor)
+        {
+            <div class="card mb-4"><div class="card-body">
+                <h4>@(model.Id == Guid.Empty ? "Nueva designación" : $"Editar borrador {model.RecordNumber} / v{model.Version}")</h4>
+                @if (staff.Count == 0) { <div class="alert alert-warning">Debe dar de alta profesionales activos en Personal y Formación antes de crear una designación.</div> }
+                <div class="row g-3">
+                    <div class="col-md-8"><label class="form-label" for="org-function">Función o puesto crítico</label><input id="org-function" class="form-control" maxlength="200" placeholder="Responsable Técnico, Responsable de Calidad..." @bind="model.FunctionName" /></div>
+                    <div class="col-md-4"><label class="form-label" for="org-type">Tipo</label><select id="org-type" class="form-select" @bind="model.Type"><option value="@OrganizationAssignmentType.PERMANENT">Designación permanente</option><option value="@OrganizationAssignmentType.TEMPORARY">Suplencia temporal</option></select></div>
+                    <div class="col-md-6"><label class="form-label" for="org-holder">Titular / persona designada</label><select id="org-holder" class="form-select" @bind="model.HolderStaffId"><option value="@Guid.Empty">Seleccione profesional</option>@foreach (var person in staff) { <option value="@person.Id">@person.Name</option> }</select></div>
+                    <div class="col-md-6"><label class="form-label" for="org-substitute">Suplente (obligatorio en designaciones permanentes)</label><select id="org-substitute" class="form-select" @bind="model.SubstituteStaffId"><option value="">Sin suplente</option>@foreach (var person in staff) { <option value="@person.Id">@person.Name</option> }</select></div>
+                    <div class="col-md-6"><label class="form-label" for="org-authority">Ámbito de autoridad</label><textarea id="org-authority" class="form-control" maxlength="4000" rows="3" @bind="model.AuthorityScope"></textarea></div>
+                    <div class="col-md-6"><label class="form-label" for="org-duties">Funciones y responsabilidades</label><textarea id="org-duties" class="form-control" maxlength="4000" rows="3" @bind="model.Duties"></textarea></div>
+                    <div class="col-md-6"><label class="form-label" for="org-limitations">Límites de autoridad y condiciones de suplencia</label><textarea id="org-limitations" class="form-control" maxlength="4000" rows="2" @bind="model.Limitations"></textarea></div>
+                    <div class="col-md-6"><label class="form-label" for="org-temporary">Motivo / cobertura de la suplencia temporal</label><textarea id="org-temporary" class="form-control" rows="2" @bind="model.SubstitutionReason"></textarea></div>
+                    <div class="col-md-4"><label class="form-label" for="org-start">Entrada en vigor</label><input id="org-start" class="form-control" type="date" @bind="model.EffectiveFrom" /></div>
+                    <div class="col-md-4"><label class="form-label" for="org-until">Fin (obligatorio en suplencia temporal)</label><input id="org-until" class="form-control" type="date" @bind="model.EffectiveUntil" /></div>
+                    <div class="col-md-4"><label class="form-label" for="org-review">Próxima revisión</label><input id="org-review" class="form-control" type="date" @bind="model.ReviewDueDate" /></div>
+                    <div class="col-12"><label class="form-label" for="org-reference">Referencia del acto institucional / autoridad que designa</label><input id="org-reference" class="form-control" maxlength="500" @bind="model.AppointmentReference" /></div>
+                    <div class="col-12"><label class="form-label" for="org-appointment-pdf">PDF del acto de designación</label><select id="org-appointment-pdf" class="form-select" @bind="model.AppointmentEvidenceVersionId"><option value="">Pendiente de vincular</option>@EvidenceOptions(model.AppointmentEvidenceVersionId)</select></div>
+                    <div class="col-md-8"><label class="form-label" for="org-holder-pdf">PDF de aceptación firmada del titular</label><select id="org-holder-pdf" class="form-select" @bind="model.HolderAcceptanceVersionId"><option value="">Pendiente de vincular</option>@EvidenceOptions(model.HolderAcceptanceVersionId)</select></div>
+                    <div class="col-md-4"><label class="form-label" for="org-holder-date">Fecha de aceptación del titular</label><input id="org-holder-date" class="form-control" type="date" @bind="model.HolderAcceptedOn" /></div>
+                    <div class="col-md-8"><label class="form-label" for="org-substitute-pdf">PDF de aceptación firmada del suplente</label><select id="org-substitute-pdf" class="form-select" @bind="model.SubstituteAcceptanceVersionId"><option value="">Pendiente de vincular</option>@EvidenceOptions(model.SubstituteAcceptanceVersionId)</select></div>
+                    <div class="col-md-4"><label class="form-label" for="org-substitute-date">Fecha de aceptación del suplente</label><input id="org-substitute-date" class="form-control" type="date" @bind="model.SubstituteAcceptedOn" /></div>
+                    <div class="col-12"><label class="form-label" for="org-change-reason">Motivo del alta / modificación (auditoría)</label><textarea id="org-change-reason" class="form-control" maxlength="2000" rows="2" @bind="changeReason"></textarea></div>
+                </div>
+                <p class="small text-muted mt-3">Solo aparecen versiones PDF vigentes de documentos aprobados. Puede seleccionar el mismo PDF en varias casillas si contiene el nombramiento y todas las firmas de aceptación. QMS conserva la referencia y huella, no sustituye dichas firmas.</p>
+                <button class="btn btn-primary" @onclick="SaveAsync">Guardar borrador</button><button class="btn btn-outline-secondary ms-2" @onclick="() => showEditor = false">Cancelar edición</button>
+            </div></div>
+        }
+
+        @if (selected is not null && !showEditor)
+        {
+            <div class="card"><div class="card-body">
+                <div class="d-flex justify-content-between flex-wrap gap-3"><div><h4>@selected.FunctionName</h4><p>@selected.RecordNumber / v@selected.Version · @OrganizationAssignmentPdfService.StatusLabel(selected)</p></div>
+                    @if (actor.Permissions.CanPrint) { <button class="btn btn-outline-primary align-self-start" @onclick="ExportAsync"><i class="bi bi-file-earmark-pdf me-2"></i>Exportar / imprimir PDF</button> }
+                </div>
+                <dl class="row">
+                    <dt class="col-md-3">Titular / suplente</dt><dd class="col-md-9">@selected.HolderName / @(selected.SubstituteName ?? "No designado")</dd>
+                    <dt class="col-md-3">Autoridad</dt><dd class="col-md-9" style="white-space:pre-wrap">@selected.AuthorityScope</dd>
+                    <dt class="col-md-3">Responsabilidades</dt><dd class="col-md-9" style="white-space:pre-wrap">@selected.Duties</dd>
+                    <dt class="col-md-3">Limitaciones</dt><dd class="col-md-9" style="white-space:pre-wrap">@selected.Limitations</dd>
+                    <dt class="col-md-3">Suplencia temporal</dt><dd class="col-md-9" style="white-space:pre-wrap">@selected.SubstitutionReason</dd>
+                    <dt class="col-md-3">Acto de designación</dt><dd class="col-md-9">@selected.AppointmentReference</dd>
+                    <dt class="col-md-3">Vigencia nominal</dt><dd class="col-md-9">@selected.EffectiveFrom.ToString("dd/MM/yyyy") a @(selected.EffectiveUntil?.ToString("dd/MM/yyyy") ?? "sin fecha final") · Revisión fijada originalmente: @selected.ReviewDueDate.ToString("dd/MM/yyyy")<br />Próxima comprobación de coherencia: @OrganizationPeriodicReviewService.Due(selected).ToString("dd/MM/yyyy"). No amplía autoridad ni vigencia nominal.</dd>
+                    <dt class="col-md-3">Avisos de metadatos</dt><dd class="col-md-9" style="white-space:pre-wrap">@(string.IsNullOrWhiteSpace(selected.FollowUpWarning)?"Sin incidencias detectadas en metadatos; no verifica disponibilidad real ni los bytes de los anexos en esta consulta.":selected.FollowUpWarning)</dd>
+                    <dt class="col-md-3">Aceptaciones firmadas</dt><dd class="col-md-9">Titular: @(selected.HolderAcceptedOn?.ToString("dd/MM/yyyy") ?? "Pendiente") · Suplente: @(selected.SubstituteAcceptedOn?.ToString("dd/MM/yyyy") ?? "No consta")</dd>
+                    <dt class="col-md-3">Evidencias al aprobar</dt><dd class="col-md-9 text-break" style="white-space:pre-wrap">@(selected.EvidenceSnapshot ?? "Pendientes de aprobar. Consulte los vínculos en el borrador.")</dd>
+                    <dt class="col-md-3">Aprobación</dt><dd class="col-md-9">@(selected.ApprovedByName ?? "Pendiente") · @selected.ApprovedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.ApprovalNotes</dd>
+                    <dt class="col-md-3">Alta / último cambio</dt><dd class="col-md-9">@selected.CreatedByName · @selected.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.ChangeReason</dd>
+                    <dt class="col-md-3">Revocación / sustitución</dt><dd class="col-md-9">@selected.EndedByName · @selected.EndedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.EndReason</dd>
+                </dl>
+                @if (selected.Status == OrganizationAssignmentStatus.DRAFT && actor.Permissions.CanEdit) { <button class="btn btn-outline-primary me-2" @onclick="EditDraft">Editar borrador</button> }
+                @if (selected.Status is OrganizationAssignmentStatus.DRAFT or OrganizationAssignmentStatus.APPROVED)
+                {
+                    <hr /><h5>Acciones controladas</h5>
+                    <label class="form-label" for="org-action-reason">Justificación de aprobación, nueva revisión, revocación o anulación</label><textarea id="org-action-reason" class="form-control mb-2" maxlength="2000" rows="2" @bind="actionReason"></textarea>
+                    @if (actor.Permissions.CanApprove || actor.IsAdmin)
+                    {
+                        <label class="form-label" for="org-password">Su contraseña actual (para aprobar, revisar, revocar o anular)</label><input id="org-password" class="form-control mb-3" type="password" autocomplete="current-password" style="max-width:360px" @bind="password" @bind:event="oninput" />
+                    }
+                    <div class="d-flex gap-2 flex-wrap">
+                        @if (selected.Status == OrganizationAssignmentStatus.DRAFT && actor.Permissions.CanApprove) { <button class="btn btn-success" @onclick="ApproveAsync">Aprobar designación</button> }
+                        @if (selected.Status == OrganizationAssignmentStatus.APPROVED && actor.Permissions.CanCreate) { <button class="btn btn-primary" @onclick="NewRevisionAsync">Crear nueva revisión</button> }
+                        @if (selected.Status == OrganizationAssignmentStatus.APPROVED && actor.Permissions.CanApprove) { <button class="btn btn-outline-warning" @onclick="() => EndAsync(false)">Revocar designación</button> }
+                        @if (actor.IsAdmin && actor.Permissions.CanDelete) { <button class="btn btn-outline-danger" @onclick="() => EndAsync(true)">Anular conservando historial</button> }
+                    </div>
+                }
+                @if(actor.Permissions.CanApprove&&OrganizationPeriodicReviewService.Active(selected))
+                {
+                    <details class="mt-4"><summary>Registrar revisión semestral sin cambios</summary>
+                    <p>Si cambia el nombramiento, titular/suplente, autoridad, vigencia o aceptaciones, cree otra revisión de la designación. Esta constancia comprueba coherencia; no firma por terceros ni renueva autorizaciones de actividad.</p>
+                    <div class="row g-2"><div class="col-md-6"><label for="org-periodic-activity">Fecha real de comprobación</label><input id="org-periodic-activity" class="form-control mb-2" type="date" @bind="reviewForm.ActivityOn" /></div><div class="col-md-6"><label for="org-periodic-next">Próxima (máximo seis meses desde la actividad, sin exceder fin nominal)</label><input id="org-periodic-next" class="form-control mb-2" type="date" @bind="reviewForm.NextReviewOn" /></div></div>
+                    <label for="org-periodic-participants">Participantes y autoridad competente</label><textarea id="org-periodic-participants" class="form-control mb-2" maxlength="4000" @bind="reviewForm.ParticipantsAndAuthority"></textarea>
+                    <label for="org-periodic-structure">Coherencia de estructura, funciones, autoridad y RACI (ANX-CIT-002/003)</label><textarea id="org-periodic-structure" class="form-control mb-2" maxlength="4000" @bind="reviewForm.StructureFunctionsAndRaci"></textarea>
+                    <label for="org-periodic-staff">Dotación, disponibilidad real, ausencias y cobertura de suplencias</label><textarea id="org-periodic-staff" class="form-control mb-2" maxlength="4000" @bind="reviewForm.StaffingAbsencesAndSubstitutions"></textarea>
+                    <label for="org-periodic-authorization">Competencia y matriz maestra REG-CIT-PER-001-09, con referencias recuperables y restricciones</label><textarea id="org-periodic-authorization" class="form-control mb-2" maxlength="4000" @bind="reviewForm.CompetenceAndAuthorizationReferences"></textarea>
+                    <label for="org-periodic-risks">Cambios/disparadores, riesgos y comunicaciones; no incluir datos clínicos ni conflictos sensibles</label><textarea id="org-periodic-risks" class="form-control mb-2" maxlength="4000" @bind="reviewForm.RisksChangesAndCommunication"></textarea>
+                    <label for="org-periodic-conclusion">Conclusión de coherencia y justificación de seguimiento sin cambios</label><textarea id="org-periodic-conclusion" class="form-control mb-2" maxlength="4000" @bind="reviewForm.Conclusion"></textarea>
+                    <label class="d-block mb-2"><input type="checkbox" class="form-check-input me-2" @bind="reviewForm.NoChangesToDesignationAndAcceptances" />He comprobado que la designación, responsables, autoridad, vigencia y aceptaciones no cambian; la competencia y disponibilidad reales se han valorado en sus registros originales.</label>
+                    <h6>Evidencia institucional recuperable de la revisión</h6><RestrictedEvidenceEditor Model="reviewForm.Evidence" Prefix="org-periodic-evidence" />
+                    <p>Use su contraseña actual en «Acciones controladas». Las fuentes PDF del Gestor se comprobarán contra sus bytes y referencias fijadas al aprobar.</p><button class="btn btn-success mt-2" @onclick="RecordPeriodicReviewAsync">Confirmar revisión sin cambios</button>
+                    </details>
+                }
+                <h5 class="mt-4">Constancias de revisión conservadas (@selected.PeriodicReviews.Count)</h5>
+                @foreach(var review in OrganizationReviewIntegrity.Ordered(selected.PeriodicReviews).Reverse())
+                {
+                    if(!OrganizationReviewIntegrity.Valid(review)){<p class="alert alert-danger">Discrepancia de integridad en revisión @review.Id. Investigar; no se presenta como conforme.</p>}
+                    else{var f=OrganizationReviewIntegrity.Form(review);<details class="border rounded p-3 mb-2"><summary>Actividad @f.ActivityOn.ToString("dd/MM/yyyy") · próxima @f.NextReviewOn.ToString("dd/MM/yyyy") · @review.RecordedByName</summary><p>Registro real @review.RecordedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"). Revisión @review.Id; no cambia la aprobación original.</p><dl><dt>Participantes / autoridad</dt><dd>@f.ParticipantsAndAuthority</dd><dt>Estructura, funciones y RACI</dt><dd>@f.StructureFunctionsAndRaci</dd><dt>Dotación y suplencias</dt><dd>@f.StaffingAbsencesAndSubstitutions</dd><dt>Competencia y autorizaciones</dt><dd>@f.CompetenceAndAuthorizationReferences</dd><dt>Riesgos/cambios/comunicación</dt><dd>@f.RisksChangesAndCommunication</dd><dt>Conclusión</dt><dd>@f.Conclusion</dd><dt>Evidencia</dt><dd style="white-space:pre-wrap">@ExternalDocumentPdfService.Evidence(f.Evidence)</dd><dt>Fuentes e identidades comprobadas</dt><dd class="text-break" style="white-space:pre-wrap">@review.CheckedSourcesSnapshot</dd></dl>@if(actor.Permissions.CanPrint){<button class="btn btn-outline-primary" @onclick="()=>ExportReviewAsync(review.Id)">PDF de esta constancia</button>}</details>}
+                }
+                <details class="mt-4"><summary>Historial de auditoría (@history.Count)</summary><table class="table table-sm mt-2"><thead><tr><th>Fecha</th><th>Profesional</th><th>Acción</th><th>Motivo</th></tr></thead><tbody>@foreach (var audit in history) { <tr><td>@audit.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td><td>@audit.UserName</td><td>@audit.Action</td><td>@audit.Reason</td></tr> }</tbody></table></details>
+            </div></div>
+        }
+        </fieldset>
+    }
+</section>
+
+@code {
+    private ControlledRecordActor? actor;
+    private List<OrganizationAssignment> records = new();
+    private List<OrganizationStaffOption> staff = new();
+    private List<OrganizationEvidenceOption> evidence = new();
+    private List<AuditLog> history = new();
+    private OrganizationAssignment? selected;
+    private OrganizationAssignment model = new();
+    private bool busy, showEditor, includeHistory, onlyAttention;
+    private OrganizationPeriodicReviewForm reviewForm = new();
+    private string search = "", changeReason = "", actionReason = "";
+    private string? password, error, message;
+    private int activeCount=>records.Count(OrganizationPeriodicReviewService.Active);
+    private int warningCount=>records.Count(a=>OrganizationPeriodicReviewService.Active(a)&&!string.IsNullOrWhiteSpace(a.FollowUpWarning));
+    private int overdueCount => records.Count(a => OrganizationPeriodicReviewService.Active(a)&&OrganizationPeriodicReviewService.Due(a).Date<DateTime.Today);
+    private IEnumerable<OrganizationAssignment> FilteredRecords => records.Where(a =>
+        (includeHistory || a.Status is OrganizationAssignmentStatus.DRAFT or OrganizationAssignmentStatus.APPROVED) &&
+        (!onlyAttention || a.Status==OrganizationAssignmentStatus.APPROVED&&(!string.IsNullOrWhiteSpace(a.FollowUpWarning)||OrganizationPeriodicReviewService.Due(a).Date<DateTime.Today||a.EffectiveUntil?.Date<DateTime.Today)) &&
+        (string.IsNullOrWhiteSpace(search) || $"{a.FunctionName} {a.HolderName} {a.SubstituteName} {a.RecordNumber}".Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        actor = await Records.AccessAsync(await UserAsync());
+        if (actor?.Permissions.CanRead == true) await ReloadAsync();
+    });
+
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null)
+    {
+        var user = await UserAsync(); records = await Records.ListAsync(user);
+        staff = await Records.StaffAsync(user); evidence = await Records.EvidenceAsync(user);
+        if (id.HasValue) { selected = await Records.GetAsync(user, id.Value); history = await Records.HistoryAsync(user, id.Value); }
+    }
+
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); showEditor = false; password = null; actionReason = ""; reviewForm=new(){NextReviewOn=selected?.EffectiveUntil is {} end&&end.Date<DateTime.Today.AddMonths(6)?end.Date:DateTime.Today.AddMonths(6)}; });
+    private Task RefreshAsync()=>RunAsync(async()=>{actor=await Records.AccessAsync(await UserAsync());if(actor?.Permissions.CanRead==true)await ReloadAsync(selected?.Id);else{records.Clear();selected=null;}});
+    private Task RecordPeriodicReviewAsync()=>RunAsync(async()=>{if(selected==null)return;var id=selected.Id;try{await PeriodicReviews.RecordAsync(await UserAsync(),id,selected.RevisionToken,reviewForm,password??"");reviewForm=new();message="Revisión de coherencia registrada. No se ha modificado el nombramiento, su aprobación, aceptaciones ni vigencia nominal.";}finally{password=null;await ReloadAsync(id);}});
+    private Task ExportReviewAsync(Guid id)=>RunAsync(async()=>{var user=await UserAsync();var review=await PeriodicReviews.GetAsync(user,id,true);var pdf=PdfReports.CreateReview(review,await Laboratory.LaboratoryAsync());await PeriodicReviews.LogExportAsync(user,id,pdf);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf),"Revision_organizacion_"+id.ToString("N")+".pdf","application/pdf");});
+    private void NewDraft() { model = new(); selected = null; showEditor = true; changeReason = ""; error = message = password = null; }
+    private void EditDraft()
+    {
+        if (selected is null) return;
+        model = JsonSerializer.Deserialize<OrganizationAssignment>(JsonSerializer.Serialize(selected))!;
+        showEditor = true; changeReason = "";
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var id = await Records.SaveDraftAsync(await UserAsync(), model, changeReason);
+        await ReloadAsync(id); showEditor = false; message = "Borrador guardado. La designación no entra en vigor hasta su aprobación.";
+    });
+
+    private Task ApproveAsync() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        try { await Records.ApproveAsync(await UserAsync(), selected.Id, selected.RevisionToken, password ?? "", actionReason); }
+        finally { password = null; }
+        await ReloadAsync(selected.Id); message = "Designación aprobada. Sus datos y evidencias quedan fijados en esta revisión.";
+    });
+
+    private Task NewRevisionAsync() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        var id = await Records.NewRevisionAsync(await UserAsync(), selected.Id, selected.RevisionToken, actionReason);
+        await ReloadAsync(id); EditDraft(); message = "Nueva revisión en borrador. La anterior sigue vigente hasta aprobar la nueva.";
+    });
+
+    private Task EndAsync(bool annul) => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        try { await Records.EndAsync(await UserAsync(), selected.Id, selected.RevisionToken, annul, actionReason, password ?? ""); }
+        finally { password = null; }
+        includeHistory = true; await ReloadAsync(selected.Id); message = "Estado actualizado. Se conserva el registro y su historial.";
+    });
+
+    private Task ExportAsync() => RunAsync(async () =>
+    {
+        if (selected is null) return;
+        var user = await UserAsync(); var record = await Records.GetAsync(user, selected.Id, export: true);
+        var pdf = PdfReports.Create(record, await Laboratory.LaboratoryAsync());
+        await Records.LogExportAsync(user, record.Id, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)));
+        await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf), $"{record.RecordNumber}_v{record.Version}.pdf", "application/pdf");
+        history = await Records.HistoryAsync(user, record.Id);
+    });
+
+    private Task ExportListAsync() => RunAsync(async () =>
+    {
+        var user = await UserAsync();
+        records = await Records.ListAsync(user);
+        var filter = $"Búsqueda: {(string.IsNullOrWhiteSpace(search) ? "sin filtro de texto" : search)}; incluir historial: {(includeHistory ? "sí" : "no")}; solo avisos: {(onlyAttention?"sí":"no")}";
+        var pdf = PdfReports.CreateList(FilteredRecords.ToList(), await Laboratory.LaboratoryAsync(), filter);
+        await Records.LogListExportAsync(user, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)), filter);
+        await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf), $"Listado_organizacion_{DateTime.Today:yyyyMMdd}.pdf", "application/pdf");
+    });
+
+    private RenderFragment EvidenceOptions(Guid? selectedId) => builder =>
+    {
+        if (selectedId.HasValue && !evidence.Any(e => e.Id == selectedId))
+        { builder.OpenElement(0, "option"); builder.AddAttribute(1, "value", selectedId.Value); builder.AddContent(2, "Versión previamente seleccionada no disponible: " + selectedId); builder.CloseElement(); }
+        foreach (var item in evidence)
+        { builder.OpenElement(3, "option"); builder.AddAttribute(4, "value", item.Id); builder.AddContent(5, item.Label); builder.CloseElement(); }
+    };
+
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return; busy = true; error = message = null;
+        try { await operation(); }
+        catch (ControlledRecordValidationException ex) { error = ex.Message; }
+        catch (DocumentWorkflowException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException) { error = "No tiene permiso para realizar esta operación."; }
+        catch (DbUpdateConcurrencyException) { error = "Otro usuario modificó el registro. Abra de nuevo la ficha para continuar."; }
+        catch (Exception ex)
+        {
+            var incidentId = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Error en registro organizativo. Incidencia {IncidentId}", incidentId);
+            error = $"No se pudo completar la operación. Indique la incidencia {incidentId} al administrador.";
+        }
+        finally { busy = false; }
+    }
+}

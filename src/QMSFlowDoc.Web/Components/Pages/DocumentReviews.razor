@@ -1,0 +1,93 @@
+@page "/documents/reviews"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject DocumentReviewService Records
+@inject DocumentReviewPdfService PdfReports
+@inject IDocumentService DocumentsService
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<DocumentReviews> Logger
+
+<PageTitle>Revisión y aprobación documental - QMSFlowDoc</PageTitle>
+<section class="p-4"><a href="/documents">Volver al Gestor Documental</a><h2 class="mt-3">Control previo y revisión documental</h2>
+<p class="text-muted">REG-CIT-GEN-006-02 · Revisión técnica, conformidad de Calidad y decisión identificadas.</p>
+<p>Un control previo no aprueba por sí solo el documento. La revisión sin cambios conserva archivo, versión y aprobación original. No incorpore datos clínicos o anexos nominales en este catálogo compartido. Las evidencias externas se referencian en su custodia autorizada.</p>
+<a class="btn btn-outline-secondary btn-sm mb-3" href="/documents/controlled-copies">Copias impresas controladas</a>
+@if (error != null) { <div class="alert alert-danger" role="alert">@error</div> } @if (message != null) { <div class="alert alert-success" role="status">@message</div> }
+@if (access == null) { <div class="alert alert-warning">Necesita lectura de Documentos y de Revisión Documental.</div> }
+else
+{
+<fieldset disabled="@busy" class="border-0 p-0"><div class="d-flex gap-2 flex-wrap mb-3">@if (access.Create) { <button class="btn btn-primary" @onclick="New">Nuevo control / revisión</button> } @if (access.Print) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF listado</button> }<button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar</button></div>
+@if (DocumentId.HasValue) { <p class="small">Filtro de documento: @DocumentId. <a href="/documents/reviews">Ver todos</a></p> }
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="dr-search" class="form-label">Buscar por número o documento</label><input id="dr-search" class="form-control" @bind="search" @bind:event="oninput" /></div><div class="col-md-4 align-self-end"><label><input class="form-check-input me-2" type="checkbox" @bind="includeEnded" />Incluir completados/rechazados/anulados</label></div></div>
+<div class="table-responsive border rounded mb-4" style="max-height:340px;overflow:auto"><table class="table table-hover mb-0"><thead class="table-light" style="position:sticky;top:0"><tr><th>Registro / documento</th><th>Finalidad / estado</th><th>Revisores</th><th></th></tr></thead><tbody>@foreach (var r in Filtered) { <tr><td>@r.RecordNumber<br />@r.SourceSnapshot.Split('\n')[0]</td><td>@DocumentReviewService.Kind(r.Kind)<br />@DocumentReviewService.Status(r.Status)</td><td>Técnica: @r.TechnicalReviewerName<br />Calidad: @r.QualityReviewerName</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(r.Id)">Abrir</button></td></tr> }</tbody></table></div>
+@if (editing)
+{
+<div class="card mb-3"><div class="card-body"><h3>Control en borrador</h3><div class="row g-3 mb-3"><div class="col-md-4"><label for="dr-kind" class="form-label">Finalidad</label><select id="dr-kind" class="form-select" disabled="@(editId != Guid.Empty)" @bind="kind" @bind:after="KindChanged"><option value="@DocumentReviewKind.VERSION_APPROVAL">Control previo a aprobar versión</option><option value="@DocumentReviewKind.PERIODIC_NO_CHANGE">Revisión periódica sin cambios</option></select></div><div class="col-md-8"><label for="dr-source" class="form-label">Versión actual del Gestor Documental</label><select id="dr-source" class="form-select" disabled="@(editId != Guid.Empty)" @bind="versionId"><option value="@Guid.Empty">Seleccione</option>@foreach (var source in EligibleSources) { <option value="@source.Id">@source.Label</option> }</select></div></div>
+<DocumentReviewFormEditor Model="form" Prefix="dr-editor" /><button class="btn btn-primary mt-3" @onclick="SaveAsync">Guardar borrador</button><button class="btn btn-outline-secondary mt-3 ms-2" @onclick="() => editing = false">Cancelar</button></div></div>
+}
+@if (selected != null && !editing)
+{
+<div class="card"><div class="card-body"><h3>@selected.RecordNumber</h3><p>@DocumentReviewService.Kind(selected.Kind) · @DocumentReviewService.Status(selected.Status)</p><p class="text-break" style="white-space:pre-wrap">@selected.SourceSnapshot</p>
+@if (sources.Any(s => s.Id == selected.DocumentVersionId && s.IsCandidate)) { <p><a class="btn btn-outline-warning" href="@("/documents/publications?document=" + selected.DocumentId)">Consultar el PDF candidato y tramitar publicación diferida</a> La candidata no sustituye a la versión operativa.</p> }
+<p>Creado por @selected.CreatedByName · @selected.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Revisión técnica: @selected.TechnicalReviewerName · @selected.TechnicalReviewedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Revisión de calidad: @selected.QualityReviewerName · @selected.QualityReviewedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Decisión final: @selected.CompletedByName · @selected.CompletedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p><p style="white-space:pre-wrap">@selected.CompletionNotes</p>
+<details class="mb-3"><summary>Ver contenido, fuentes y nueve comprobaciones</summary><div class="mt-3"><DocumentReviewFormEditor Model="@DocumentReviewPolicy.Form(selected)" ReadOnly="true" Prefix="dr-readonly" /></div></details>
+@if (access.Print) { <button class="btn btn-outline-primary mb-3" @onclick="ExportRecordAsync">PDF del registro e historial</button> }
+@if (!Ended(selected.Status))
+{
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="dr-notes" class="form-label">Dictamen / motivo de la siguiente decisión</label><textarea id="dr-notes" class="form-control" rows="3" maxlength="4000" @bind="notes"></textarea></div><div class="col-md-4"><label for="dr-password" class="form-label">Su contraseña actual</label><input id="dr-password" class="form-control" type="password" autocomplete="current-password" @bind="password" /></div></div>
+<div class="d-flex gap-2 flex-wrap">
+@if (selected.Status == DocumentReviewStatus.DRAFT && access.Edit) { @if (access.Approve || selected.CreatedByUserId == access.Actor.UserId) { <button class="btn btn-outline-primary" @onclick="Edit">Editar borrador</button> }<button class="btn btn-success" @onclick="TechnicalAsync">Confirmar revisión técnica</button> }
+@if (selected.Status == DocumentReviewStatus.TECHNICALLY_REVIEWED && access.Approve) { <button class="btn btn-success" @onclick="QualityAsync">@(selected.Kind == DocumentReviewKind.PERIODIC_NO_CHANGE ? "Confirmar sin cambios y actualizar próxima revisión" : "Confirmar revisión de Calidad")</button> }
+@if (selected.Status == DocumentReviewStatus.READY_FOR_APPROVAL && access.Approve) { @if (sources.Any(s => s.Id == selected.DocumentVersionId && s.IsCandidate)) { <a class="btn btn-success" href="@("/documents/publications?document=" + selected.DocumentId)">Aprobar sucesora con publicación diferida</a> } else { <button class="btn btn-success" @onclick="ApproveAsync">Aprobar versión y entrada en vigor inmediata</button> } }
+@if (access.Approve && selected.Status is DocumentReviewStatus.TECHNICALLY_REVIEWED or DocumentReviewStatus.READY_FOR_APPROVAL) { <button class="btn btn-outline-warning" @onclick="ReturnAsync">Devolver a borrador conservando dictámenes</button> }
+@if (access.Approve) { <button class="btn btn-outline-danger" @onclick="() => EndAsync(false)">Registrar no conformidad / rechazo</button> }
+@if (access.Annul && selected.Status == DocumentReviewStatus.DRAFT) { <button class="btn btn-outline-danger" @onclick="() => EndAsync(true)">Anular borrador erróneo</button> }
+</div><p class="small mt-3">Los revisores deben tener perfil activo en Personal y permisos adecuados. Para aprobar contenido nuevo, la versión debe estar en REVISIÓN en el Gestor y el aprobador ser distinto de quien la cargó. Las etapas técnica y de Calidad quedan diferenciadas aunque una persona competente y autorizada desempeñe ambas; no se exige ese cambio de persona para confirmar una revisión sin cambios.</p>
+}
+</div></div><h4 class="mt-4">Historial conservado</h4>
+@foreach (var action in selected.Actions.OrderByDescending(a => a.At)) { <details class="border rounded p-3 mb-2"><summary>@action.Action · @action.UserName · @action.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</summary><p class="mt-2" style="white-space:pre-wrap">@action.Notes</p><details><summary>Formulario exacto en esa actuación</summary><DocumentReviewFormEditor Model="@DocumentReviewPolicy.Form(new() { FormJson = action.FormSnapshot })" ReadOnly="true" Prefix="@("dr-action-" + action.Id.ToString("N"))" /></details></details> }
+}
+</fieldset>
+}
+</section>
+@code {
+    [SupplyParameterFromQuery(Name = "document")] public Guid? DocumentId { get; set; }
+    private DocumentReviewAccess? access;
+    private List<DocumentReviewRecord> records = new();
+    private List<DocumentReviewOption> sources = new();
+    private DocumentReviewRecord? selected;
+    private DocumentReviewForm form = new();
+    private DocumentReviewKind kind;
+    private Guid editId, editRevision, versionId;
+    private bool editing, busy, includeEnded;
+    private string search = "", notes = "";
+    private string? password, error, message;
+    private static bool Ended(DocumentReviewStatus s) => s is DocumentReviewStatus.COMPLETED or DocumentReviewStatus.REJECTED or DocumentReviewStatus.ANNULLED;
+    private IEnumerable<DocumentReviewRecord> Filtered => records.Where(r => (!DocumentId.HasValue || r.DocumentId == DocumentId) && (includeEnded || !Ended(r.Status)) && (search == "" || (r.RecordNumber + " " + r.SourceSnapshot).Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+    private IEnumerable<DocumentReviewOption> EligibleSources => sources.Where(s => (!DocumentId.HasValue || s.DocumentId == DocumentId) && (kind == DocumentReviewKind.PERIODIC_NO_CHANGE ? s.Status == DocumentStatus.APPROVED : s.Status is DocumentStatus.DRAFT or DocumentStatus.REVIEW));
+    protected override Task OnInitializedAsync() => RunAsync(async () => { access = await Records.AccessAsync(await UserAsync()); if (access != null) await ReloadAsync(); });
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null) { var u = await UserAsync(); access = await Records.AccessAsync(u); records = await Records.ListAsync(u); sources = await Records.SourcesAsync(u); if (id.HasValue) selected = await Records.GetAsync(u, id.Value); }
+    private Task RefreshAsync() => RunAsync(() => ReloadAsync(selected?.Id));
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); editing = false; notes = ""; password = null; });
+    private void New() { editId = editRevision = Guid.Empty; kind = DocumentReviewKind.VERSION_APPROVAL; versionId = EligibleSources.FirstOrDefault()?.Id ?? Guid.Empty; form = new(); selected = null; editing = true; error = message = null; }
+    private void KindChanged() { versionId = EligibleSources.FirstOrDefault()?.Id ?? Guid.Empty; }
+    private void Edit() { if (selected == null) return; editId = selected.Id; editRevision = selected.RevisionToken; versionId = selected.DocumentVersionId; kind = selected.Kind; form = DocumentReviewPolicy.Form(selected); editing = true; }
+    private Task SaveAsync() => RunAsync(async () => { var id = await Records.SaveAsync(await UserAsync(), editId, editRevision, versionId, kind, form); await ReloadAsync(id); editing = false; message = "Borrador guardado; no modifica aprobación ni vigencia."; });
+    private Task TechnicalAsync() => DecisionAsync(async u => { await Records.TechnicalAsync(u, selected!.Id, selected.RevisionToken, notes, password ?? ""); message = "Revisión técnica confirmada con formulario y fuente fijados."; });
+    private Task QualityAsync() => DecisionAsync(async u => { await Records.QualityAsync(u, selected!.Id, selected.RevisionToken, notes, password ?? ""); includeEnded = true; message = selected.Kind == DocumentReviewKind.PERIODIC_NO_CHANGE ? "Revisión sin cambios completada: próxima revisión actualizada, sin modificar archivo ni aprobación original." : "Calidad conforme. La versión aún no está aprobada; falta la decisión final en estado REVISIÓN."; });
+    private Task ApproveAsync() => DecisionAsync(async u => { var result = await DocumentsService.UpdateStatusAsync(selected!.DocumentId, DocumentStatus.APPROVED, notes, access!.Actor.UserId, access.Actor.Name, password ?? "", selected.DocumentVersionId, selected.RevisionToken); if (!result) throw new DocumentWorkflowException("No se encontró el documento para aprobar."); includeEnded = true; message = "Versión aprobada con entrada en vigor inmediata y próxima revisión fijada; la contraseña no equivale a firma digital cualificada."; });
+    private Task ReturnAsync() => DecisionAsync(async u => { await Records.ReturnToDraftAsync(u, selected!.Id, selected.RevisionToken, notes, password ?? ""); message = "Devuelto a borrador. Los dictámenes anteriores se conservan; debe actualizar el formulario y repetir revisiones."; });
+    private Task EndAsync(bool annul) => DecisionAsync(async u => { await Records.EndAsync(u, selected!.Id, selected.RevisionToken, annul, notes, password ?? ""); includeEnded = true; message = "Decisión conservada; no se ha aprobado ni ampliado vigencia ni borrado historial."; });
+    private Task DecisionAsync(Func<ClaimsPrincipal, Task> action) => RunAsync(async () => { if (selected == null) return; var id = selected.Id; try { await action(await UserAsync()); } finally { password = null; await ReloadAsync(id); } });
+    private Task ExportRecordAsync() => RunAsync(async () => { if (selected == null) return; var u = await UserAsync(); var r = await Records.GetAsync(u, selected.Id, true); var bytes = PdfReports.Record(r, await Records.LaboratoryAsync()); await DownloadAsync(u, r.Id, r.RecordNumber, bytes); });
+    private Task ExportListAsync() => RunAsync(async () => { var u = await UserAsync(); await ReloadAsync(); var bytes = PdfReports.List(Filtered.ToList(), await Records.LaboratoryAsync(), $"Documento: {DocumentId}; búsqueda: {search}; incluir finalizados: {includeEnded}"); await DownloadAsync(u, null, "Revision_documental_listado", bytes); });
+    private async Task DownloadAsync(ClaimsPrincipal u, Guid? id, string name, byte[] bytes) { await Records.LogExportAsync(u, id, bytes); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), name + ".pdf", "application/pdf"); }
+    private async Task RunAsync(Func<Task> action) { if (busy) return; busy = true; error = message = null; try { await action(); } catch (DocumentWorkflowException ex) { error = ex.Message; } catch (UnauthorizedAccessException) { error = "No tiene permiso para esta operación."; } catch (DbUpdateConcurrencyException) { error = "El expediente cambió. Vuelva a abrirlo antes de continuar."; } catch (Exception ex) { var id = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Error de revisión documental. Incidencia {IncidentId}", id); error = "No se pudo completar la operación. Incidencia: " + id; } finally { busy = false; } }
+}

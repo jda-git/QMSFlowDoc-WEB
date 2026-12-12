@@ -1,0 +1,4 @@
+.amfe-list { max-height: 28rem; overflow: auto; }
+.amfe-list thead { position: sticky; top: 0; z-index: 1; }
+.amfe-snapshot { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea { max-width: 100%; }

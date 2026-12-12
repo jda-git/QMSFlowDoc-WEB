@@ -4,12 +4,16 @@
 @using QMSFlowDoc.Shared.DTOs
 @using Microsoft.AspNetCore.Authorization
 @using QMSFlowDoc.Application.Services.Identity
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
 @attribute [Authorize]
 @inject IStaffService StaffService
 @inject IJSRuntime JS
 @inject IPermissionService PermissionService
 @inject QMSFlowDoc.Application.Services.Documents.IDocumentService DocumentService
 @inject ILogger<Staff> Logger
+@inject StaffPdfExportService StaffPdfs
+@inject AuthenticationStateProvider PdfAuthentication
 
 <PageTitle>Personal y Formación (ISO 15189) - QMSFlowDoc</PageTitle>
 
@@ -26,21 +30,44 @@
 else
 {
     <div class="staff-container py-4">
-    <!-- Header -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <!-- Header and related navigation -->
+    <header class="d-flex flex-column flex-lg-row justify-content-between align-items-start gap-3 mb-4">
         <div>
             <h1 class="h3 fw-bold text-dark mb-1"><i class="bi bi-people-fill text-primary me-2"></i>Personal y Formación</h1>
             <p class="text-muted mb-0">Gestión de expedientes, capacitación técnica, evaluación de competencias y autorizaciones clínicas.</p>
+            <nav class="d-flex flex-wrap gap-2 mt-3" aria-label="Accesos relacionados de Personal y Formación">
+                <a class="btn btn-outline-secondary btn-sm" href="/documents/readings">
+                    <i class="bi bi-journal-check me-1" aria-hidden="true"></i> Lecturas documentales nominales
+                </a>
+                <a class="btn btn-outline-secondary btn-sm" href="/staff/critical-activities">
+                    <i class="bi bi-shield-check me-1" aria-hidden="true"></i> Actividades técnicas críticas
+                </a>
+            </nav>
         </div>
-        <div class="d-flex gap-2">
-            @if (canCreate)
-            {
-                <button class="btn btn-premium px-4" @onclick="OpenAddStaffModal">
-                    <i class="bi bi-person-plus-fill me-2"></i> Registrar Empleado
-                </button>
-            }
+        @if (canCreate)
+        {
+            <button type="button" class="btn btn-premium px-4 flex-shrink-0" @onclick="OpenAddStaffModal">
+                <i class="bi bi-person-plus-fill me-2" aria-hidden="true"></i> Registrar empleado
+            </button>
+        }
+    </header>
+
+    @if(pdfError!=null){<div class="alert alert-danger" role="alert">@pdfError</div>}
+    @if(canPrint&&(activeTab=="competencies"||activeTab=="authorizations"||activeTab=="training"))
+    {
+        <div class="border rounded p-3 mb-3 bg-light">
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <div class="form-check mb-0">
+                    <input id="pdfCatalogInactive" class="form-check-input" type="checkbox" @bind="pdfCatalogIncludeInactive" disabled="@pdfBusy" />
+                    <label class="form-check-label" for="pdfCatalogInactive">Incluir entradas inactivas en el PDF del catálogo</label>
+                </div>
+                @if(activeTab=="competencies"){<button class="btn btn-outline-primary btn-sm" disabled="@pdfBusy" @onclick="()=>ExportCatalogAsync(StaffPdfKind.COMPETENCY_CATALOG)">PDF competencias, plantillas y métodos de evaluación</button>}
+                else if(activeTab=="authorizations"){<button class="btn btn-outline-primary btn-sm" disabled="@pdfBusy" @onclick="()=>ExportCatalogAsync(StaffPdfKind.AUTHORIZATION_CATALOG)">PDF catálogo de autorizaciones</button>}
+                else{<button class="btn btn-outline-primary btn-sm" disabled="@pdfBusy" @onclick="()=>ExportCatalogAsync(StaffPdfKind.TRAINING_TYPE_CATALOG)">PDF catálogo de tipos de formación</button>}
+            </div>
+            <p class="small text-muted mb-0 mt-2">Exporta definiciones actuales, no personas habilitadas ni actividades realizadas. La opción solo afecta al PDF, no al listado en pantalla. En competencias se conservan todas las versiones de plantilla de las competencias seleccionadas, también obsoletas.</p>
         </div>
-    </div>
+    }
 
     <!-- Summary Cards -->
     <div class="row g-3 mb-4">
@@ -124,27 +151,52 @@ else
                 <i class="bi bi-file-earmark-lock2-fill me-2"></i>Catálogo de Autorizaciones
             </button>
         </li>
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "organization" ? "active text-primary fw-semibold" : "text-secondary")" @onclick='() => SetTab("organization")'>
+                <i class="bi bi-diagram-3 me-2"></i>Organización y funciones críticas
+            </button>
+        </li>
     </ul>
 
     <!-- Main Content Area -->
     <div class="card border-0 shadow-sm rounded-4 p-4 bg-white border">
+        @if (activeTab == "organization")
+        {
+            <OrganizationAssignments />
+        }
         @if (activeTab == "staff")
         {
-            <div class="row mb-3 g-3 align-items-center justify-content-between">
-                <div class="col-md-6 col-lg-5">
-                    <div class="input-group">
-                        <span class="input-group-text bg-light border-end-0"><i class="bi bi-search text-muted"></i></span>
-                        <input type="text" class="form-control form-control-premium border-start-0 ps-1"
-                               placeholder="Buscar por nombre, cargo, dpto..."
-                               @bind="searchTerm" @bind:event="oninput" />
+            <div class="mb-3">
+                <div class="row g-2 align-items-center">
+                    <div class="col-12 col-lg">
+                        <div class="input-group">
+                            <span class="input-group-text bg-light border-end-0"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
+                            <input type="search" class="form-control form-control-premium border-start-0 ps-1"
+                                   placeholder="Buscar por nombre, cargo o departamento"
+                                   aria-label="Buscar personal por nombre, cargo o departamento"
+                                   @bind="searchTerm" @bind:event="oninput" />
+                        </div>
                     </div>
-                </div>
-                <div class="col-md-4 col-lg-3">
-                    <div class="form-check form-switch pt-2">
-                        <input class="form-check-input" type="checkbox" id="showInactive" @bind="showInactive" @bind:after="LoadData" />
-                        <label class="form-check-label text-muted small" for="showInactive">Mostrar personal de baja</label>
+                    <div class="col-12 col-sm-auto px-lg-3">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="showInactive" @bind="showInactive" @bind:after="LoadData" />
+                            <label class="form-check-label text-muted small" for="showInactive">Mostrar personal de baja</label>
+                        </div>
                     </div>
+                    @if (canPrint)
+                    {
+                        <div class="col-12 col-sm-auto ms-sm-auto d-grid d-sm-block">
+                            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@pdfBusy"
+                                    aria-describedby="staff-list-pdf-help" @onclick="ExportPersonnelListAsync">
+                                <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i> PDF del listado
+                            </button>
+                        </div>
+                    }
                 </div>
+                @if (canPrint)
+                {
+                    <p id="staff-list-pdf-help" class="small text-muted mb-0 mt-2">El PDF aplica estos filtros y es una copia de consulta.</p>
+                }
             </div>
 
             <!-- Staff Grid -->
@@ -273,6 +325,7 @@ else
                                     </span>
                                 </td>
                                 <td class="text-end pe-3">
+                                    @if(canPrint){<button class="btn btn-outline-primary btn-sm me-2" disabled="@pdfBusy" @onclick="()=>ExportActivityAsync(act.Id)">PDF actividad y participantes</button>}
                                     @if (canEdit)
                                     {
                                         <button class="btn btn-sm btn-outline-primary px-3 rounded-3" @onclick="() => OpenAssignTrainingModal(act)">
@@ -435,6 +488,9 @@ else
             <button type="button" class="btn-close" @onclick="CloseDrawer"></button>
         </div>
 
+        <a class="btn btn-outline-primary btn-sm mb-3" href="@("/documents/readings?staff=" + selectedStaffDetail.Id)">Lecturas documentales de este expediente</a>
+        @if(canPrint){<button class="btn btn-outline-primary btn-sm mb-3 ms-2" disabled="@pdfBusy" @onclick="ExportDossierAsync">PDF expediente completo</button><p class="small text-muted">El PDF completo incluye registros actuales e históricos/anulados/revocados, sin modificar sus datos.</p>}
+        @if(pdfError!=null){<p class="alert alert-danger" role="alert">@pdfError</p>}
         <ul class="nav nav-pills custom-pills mb-4 bg-light p-1 rounded-3">
             <li class="nav-item flex-fill">
                 <button class="nav-link w-100 text-center @(drawerTab == "training" ? "active" : "")" @onclick='() => SetDrawerTab("training")'>
@@ -474,7 +530,8 @@ else
                                 <span>Resultado: <strong class="text-success">@tr.Result</strong></span>
                             </div>
                             <div class="text-end mt-2 small">
-                                <span class="text-muted me-3">Completado: @tr.CompletionDate.ToString("dd/MM/yyyy")</span>
+                                <span class="text-muted me-3">Completado: @(tr.CompletionDate?.ToString("dd/MM/yyyy") ?? "No consta")</span>
+                                @if(canPrint){<button class="btn btn-sm btn-outline-primary" disabled="@pdfBusy" @onclick="()=>ExportStaffRecordAsync(StaffPdfKind.TRAINING,tr.Id)">PDF formación</button>}
                             </div>
                         </div>
                     }
@@ -506,6 +563,7 @@ else
                                     <span class="badge rounded-pill @(ev.Outcome == "COMPETENTE" || ev.Outcome == "PASS" ? "bg-success text-white" : "bg-danger text-white")">
                                         @ev.Outcome
                                     </span>
+                                    @if(canPrint){<button class="btn btn-sm btn-outline-primary" disabled="@pdfBusy" @onclick="()=>ExportStaffRecordAsync(StaffPdfKind.COMPETENCY,ev.Id)">PDF evaluación</button>}
                                     @if (canEdit)
                                     {
                                         <button class="btn btn-sm btn-outline-secondary p-0.5 border-0" @onclick="() => OpenEditEvaluationModal(ev)" title="Editar">
@@ -560,6 +618,7 @@ else
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="badge @statusBadgeClass rounded-pill">@auth.Status</span>
                                 <div class="d-flex align-items-center gap-2">
+                                    @if(canPrint){<button class="btn btn-sm btn-outline-primary" disabled="@pdfBusy" @onclick="()=>ExportStaffRecordAsync(StaffPdfKind.AUTHORIZATION,auth.Id)">PDF autorización</button>}
                                     @if (canEdit && auth.Status == "VIGENTE")
                                     {
                                         <button class="btn btn-sm btn-outline-secondary p-0.5 border-0" @onclick="() => OpenEditAuthorizationModal(auth)" title="Editar">
@@ -1335,6 +1394,23 @@ else
     private bool canEdit = false;
     private bool canDelete = false;
     private bool canPrint = false;
+    private bool pdfBusy;
+    private bool pdfCatalogIncludeInactive;
+    private string? pdfError;
+    private Task ExportCatalogAsync(StaffPdfKind kind)=>ExportPdfAsync(new(kind,Guid.Empty,IncludeInactive:pdfCatalogIncludeInactive));
+    private Task ExportPersonnelListAsync()=>ExportPdfAsync(new(StaffPdfKind.PERSONNEL_LIST,Guid.Empty,Search:searchTerm,IncludeInactive:showInactive));
+    private Task ExportActivityAsync(Guid id)=>ExportPdfAsync(new(StaffPdfKind.ACTIVITY,id));
+    private Task ExportDossierAsync()=>selectedStaffDetail==null?Task.CompletedTask:ExportPdfAsync(new(StaffPdfKind.DOSSIER,selectedStaffDetail.Id,selectedStaffDetail.Id));
+    private Task ExportStaffRecordAsync(StaffPdfKind kind,Guid id)=>selectedStaffDetail==null?Task.CompletedTask:ExportPdfAsync(new(kind,id,selectedStaffDetail.Id));
+    private async Task ExportPdfAsync(StaffPdfRequest request)
+    {
+        if(pdfBusy)return;pdfBusy=true;pdfError=null;
+        try{var user=(await PdfAuthentication.GetAuthenticationStateAsync()).User;var result=await StaffPdfs.ExportAsync(user,request);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");}
+        catch(UnauthorizedAccessException){pdfError="No dispone de lectura e impresión vigentes de Personal, o su cuenta no está activa/disponible.";}
+        catch(DocumentWorkflowException ex){pdfError=ex.Message;}
+        catch(Exception ex){var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Error al exportar Personal. Incidencia {Incident}",incident);pdfError="No se pudo generar el PDF. Incidencia: "+incident;}
+        finally{pdfBusy=false;}
+    }
 
     // Form Models
     private StaffModel staffModel = new();

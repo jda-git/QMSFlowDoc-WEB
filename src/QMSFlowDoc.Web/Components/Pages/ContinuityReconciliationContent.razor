@@ -1,0 +1,64 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@inject ContinuityReconciliationService Reconciliation
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ContinuityReconciliationContent> Logger
+<PageTitle>Conciliación conjunta de continuidad - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity/followup">Volver al seguimiento y bases</a><h2 class="mt-3">Conciliación conjunta de continuidad</h2><div class="alert alert-info">@ContinuityReconciliationService.Scope</div><p>No introduzca pacientes. Las fuentes externas/maestro y las omisiones deben contrastarse: el inventario conocido por QMS no acredita toda la población del laboratorio.</p>
+    <p><a class="btn btn-outline-primary" href="/continuity/i11">I-11 · cálculo técnico provisional (no indicador aprobado)</a></p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3"><label>Desde<input class="form-control" type="date" @bind="from" disabled="@busy" /></label><label>Hasta<input class="form-control" type="date" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Consultar</button>@if(view?.Operational.Followup.Drills.Planning.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="Export">PDF captura e historia de conciliación</button>}</div>
+    @if(view is{}v)
+    {
+        var plan=v.Operational.Followup.Drills.Planning;
+        <p>Periodo civil @v.Source.From.ToString("dd/MM/yyyy") a @v.Source.To.ToString("dd/MM/yyyy"); captura ACTUAL @v.Source.CapturedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. No reconstruye el cierre a una fecha pasada.</p>
+        @if(v.Periods.Count>0){<details class="mb-3"><summary>Periodos con expediente local (no sumar periodos solapados)</summary>@foreach(var period in v.Periods){<button class="btn btn-link btn-sm" disabled="@busy" @onclick="()=>OpenPeriod(period)">@period.From.ToString("dd/MM/yyyy") a @period.To.ToString("dd/MM/yyyy")</button>}</details>}
+        <ul>@foreach(var n in v.Notices){<li>@n</li>}</ul>
+        <p>Revisión documental actual: @(v.ReviewCurrent?"Sí, no aprobación/cierre I-11":"No / pendiente"). @v.Source.Cases.Count casos conocidos, incluidos todos los grupos. Estos recuentos no son denominador ni porcentaje institucional.</p>
+        @foreach(var c in v.Source.Cases){<details class="border rounded p-3 mb-2"><summary><strong>@c.Type · @c.Code</strong> · @c.Cohort · @c.Outcome</summary><pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeCase(c)</pre></details>}
+        @if(v.Declaration!=null){<h3 class="mt-3">Declaración conservada</h3><pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeEntry(v.Declaration)</pre>}
+        @if(v.Review!=null){<pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeEntry(v.Review)</pre><p>Firma REAL @v.Review.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @v.Review.RecordedByName. No confundir con fecha declarada.</p>}
+        <details class="my-3"><summary>Historia firmada completa, incluidas capturas anteriores</summary>@foreach(var e in v.History.Reverse()){var s=ContinuityReconciliationService.Source(e);<details class="border-top p-3"><summary>@e.Sequence · @ContinuityReconciliationService.Kind(e.Kind) · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</summary><p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason. Captura FIJADA @s.CapturedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC, fuente SHA-256 @s.Fingerprint.</p><pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeEntry(e)</pre>@if(e.Kind==ContinuityReconciliationKind.DECLARATION_RECORDED){var f=ContinuityReconciliationService.Declaration(e);@foreach(var c in s.Cases){var row=f.Cases.Single(x=>x.Key==c.Key);<details><summary>@c.Type · @c.Code · contraste @(row.SourceCompared?"declarado":"pendiente")</summary><pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeCase(c)</pre><p>Valoración/acciones: @row.AssessmentAndActions</p></details>}}</details>}</details>
+        @if(plan.CanRecord||v.Operational.CanReview)
+        {
+            <h3>Declarar / revisar el registro local</h3><fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="Reset">@if(plan.CanRecord){<option value="@ContinuityReconciliationKind.DECLARATION_RECORDED">Nueva declaración / corrección completa (invalida revisión previa)</option>}@if(v.Operational.CanReview){<option value="@ContinuityReconciliationKind.REVIEW_RECORDED">Revisar declaración actual</option>}@if(plan.CanWithdraw&&v.Review!=null){<option value="@ContinuityReconciliationKind.REVIEW_WITHDRAWN">Retirar revisión (admin, sin borrar ni revivir)</option>}</select></label>
+                @if(kind==ContinuityReconciliationKind.DECLARATION_RECORDED)
+                {
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.UniverseContrasted" /> He contrastado maestro/universo externo y su alcance para este periodo (declaración humana, no completitud automática)</label>
+                    <label class="d-block mb-3">Maestro, fuentes externas (código/versión/fecha/ubicación), alcance/periodo contrastados o pendientes<textarea class="form-control" maxlength="5000" @bind="form.MasterSourcesAndScope"></textarea></label>
+                    <label class="d-block mb-3">Omisiones, duplicados, cancelaciones/retiradas y limitaciones; pendientes explícitos<textarea class="form-control" maxlength="5000" @bind="form.OmissionsDuplicatesAndCancellations"></textarea></label>
+                    <label class="d-block mb-3">Anteriores/abiertos/vencidos, originales/correcciones y puntualidad; no excluir ni mover cohorte por prórroga<textarea class="form-control" maxlength="5000" @bind="form.PriorOpenAndDeadlineAssessment"></textarea></label>
+                    <label class="d-block mb-3">Responsables, acciones, plazos, comunicaciones y custodia/rectificación de informes<textarea class="form-control" maxlength="5000" @bind="form.ResponsibleActionsAndCustody"></textarea></label>
+                    <label class="d-block mb-3">Cotejo de cambios de fuente/casos/evaluaciones desde declaración previa (obligatorio si cambió)<textarea class="form-control" maxlength="4000" @bind="form.SourceChangeAssessment"></textarea></label>
+                    <h4>Contraste individual de TODOS los casos conocidos</h4><p>Sin contraste queda pendiente; no se omite. Con contraste, documente valoración y acciones, incluidas las brechas/fallos que continúen. La pantalla no permite excluir casos del indicador ni cambiar su fuente.</p>
+                    @foreach(var row in form.Cases){var source=v.Source.Cases.Single(c=>c.Key==row.Key);<details class="border rounded p-3 mb-2"><summary>@source.Type · @source.Code · @source.Cohort</summary><pre style="white-space:pre-wrap">@ContinuityReconciliationService.DescribeCase(source)</pre><label class="d-block mb-2"><input type="checkbox" @bind="row.SourceCompared" /> Fuente/caso contrastado (no significa conforme ni cerrado)</label><label class="d-block">Valoración y acciones de este caso<textarea class="form-control" maxlength="4000" @bind="row.AssessmentAndActions"></textarea></label></details>}
+                }
+                else if(kind==ContinuityReconciliationKind.REVIEW_RECORDED)
+                {
+                    <p>Se revisa la declaración y captura concretas. «Revisado con limitaciones» exige contraste declarado del maestro y todos los casos conocidos; no resuelve brechas técnicas, acredita población completa ni aprueba I-11. Si falta contraste, use seguimiento.</p>
+                    <label class="d-block mb-3">Decisión<select class="form-select" @bind="review.Decision">@foreach(var d in Enum.GetValues<ContinuityReconciliationDecision>()){<option value="@d">@ContinuityReconciliationService.Decision(d)</option>}</select></label><DrillInstantEditor Label="Fecha declarada de revisión de esta captura (no anterior a su minuto; firma real aparte)" Value="review.DeclaredReviewAt" />
+                    <label class="d-block mb-3"><input type="checkbox" @bind="review.SourcesAndLimitationsReviewed" /> He cotejado fuentes, casos, omisiones y limitaciones; no certifico conformidad global</label>
+                    <label class="d-block mb-3">Valoración de conciliación, fuentes y limitaciones<textarea class="form-control" maxlength="5000" @bind="review.Assessment"></textarea></label><label class="d-block mb-3">Acciones, responsables/plazos, comunicación y custodia<textarea class="form-control" maxlength="5000" @bind="review.ActionsAndCustody"></textarea></label>
+                }
+                @if(kind==ContinuityReconciliationKind.DECLARATION_RECORDED){<label class="d-block mb-3">Evidencia actual/aprobada de conciliación<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in plan.Documents){<option value="@d.Id">@d.Label</option>}</select></label>}else{<label class="d-block mb-3">Evidencia actual/aprobada de revisión/retirada<select class="form-select" @bind="review.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in plan.Documents){<option value="@d.Id">@d.Label</option>}</select></label>}
+                <label class="d-block mb-3">Motivo de esta entrada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label><button class="btn btn-primary" disabled="@(from?.Date!=v.Source.From||to?.Date!=v.Source.To)" @onclick="Record">Firmar y conservar (sin aprobar/cerrar I-11)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private ContinuityReconciliationView? view;private DateTime? from,to;private ContinuityReconciliationKind kind;private ContinuityReconciliationForm form=new();private ContinuityReconciliationReview review=new();private bool busy;private string password="",reason="";private string? error,message;
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Reconciliation.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.Source.From;to=view.Source.To;kind=view.Operational.Followup.Drills.Planning.CanRecord?ContinuityReconciliationKind.DECLARATION_RECORDED:ContinuityReconciliationKind.REVIEW_RECORDED;Reset();}
+    private void Reset(){password="";reason="";form=view==null?new():ContinuityReconciliationService.Draft(view);review=new();}
+    private Task OpenPeriod(ContinuityReconciliationPeriod p){from=p.From;to=p.To;return Work(Load);}
+    private Task Record()=>Work(async()=>{if(view==null)return;try{await Reconciliation.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Source.From,view.Source.To,view.Token,ContinuityReconciliationService.Fingerprint(view),kind,form,review,password,reason);}finally{password="";}await Load();message="Entrada firmada conservada; fuentes e indicadores sin modificar, sin aprobación institucional.";});
+    private Task Export()=>Work(async()=>{if(view==null)return;var pdf=await Reconciliation.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Source.From,view.Source.To,ContinuityReconciliationService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la consulta/fuente/conciliación: reconsulte y coteje antes de firmar o exportar.";}catch(UnauthorizedAccessException){error="Sin permisos vigentes o cuenta bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Continuity reconciliation {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

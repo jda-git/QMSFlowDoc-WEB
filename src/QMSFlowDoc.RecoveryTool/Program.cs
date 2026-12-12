@@ -11,6 +11,10 @@ try
     var command = args[0].ToLowerInvariant();
     var options = ParseOptions(args.Skip(1));
     var integrityKey = LoadIntegrityKey();
+#if QMS_SERVER_RELEASE
+    if (integrityKey is not { Length: >= 32 })
+        throw new InvalidOperationException("Configure AuditIntegrity__KeyPath con la clave HMAC de la instalación de origen.");
+#endif
     if (!options.TryGetValue("set", out var recoverySetPath))
     {
         throw new ArgumentException("Debe indicar --set <ruta-del-conjunto-de-recuperacion>.");

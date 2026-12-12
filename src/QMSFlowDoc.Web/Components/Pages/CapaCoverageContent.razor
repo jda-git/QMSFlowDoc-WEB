@@ -1,0 +1,83 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject CapaCoverageService Coverage
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<CapaCoverageContent> Logger
+
+<PageTitle>Revisión del inventario CAPA - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/quality/capa-followup">Volver al seguimiento CAPA</a>
+    <h2 class="mt-3">Revisión documental del inventario CAPA</h2>
+    <div class="alert alert-info">@CapaCoverageService.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+        <label>Inicio del periodo<input class="form-control" type="date" @bind="from" disabled="@busy" /></label>
+        <label>Fin del periodo<input class="form-control" type="date" @bind="to" disabled="@busy" /></label>
+        @if(view?.IsAdmin==true){<label><input type="checkbox" @bind="archived" disabled="@busy" /> Incluir archivo/papelera (solo admin)</label>}
+        <button class="btn btn-outline-primary" @onclick="Refresh" disabled="@busy">Consultar</button>
+    </div>
+    @if(view is{}v)
+    {
+        var s=v.Current;
+        <p><strong>Consulta mostrada y ámbito del formulario:</strong> @s.From.ToString("dd/MM/yyyy") a @s.To.ToString("dd/MM/yyyy"). Archivo @(s.IncludeArchived?"incluido":"oculto: no permite declaración de conciliación"). Captura @s.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Cambiar los selectores exige pulsar Consultar antes de firmar.</p>
+        <p>@s.Rows.Count CAPA visibles, @s.Rows.Count(r=>!r.OriginalDue.HasValue) sin original contrastado, @s.Rows.Count(r=>!r.SourceMatches) con ámbito distinto. El inventario incluye anteriores, del periodo y posteriores: no es el denominador de I-08.</p>
+        <div class="alert @(v.Active==null?"alert-secondary":v.ActiveMatchesSource?"alert-info":"alert-warning")">@(v.Active==null?"Sin revisión activa. Una retirada no reactiva la anterior.":CapaCoverageService.Conclusion(CapaCoverageService.Form(v.Active).Conclusion)+". "+(v.ActiveMatchesSource?"Fuente local coincidente; validar alcance institucional.":"La fuente ha cambiado: revisar antes de utilizar la declaración."))</div>
+        <details class="mb-3"><summary>Inventario local de la consulta actual</summary><div class="border rounded p-2" style="max-height:28rem;overflow:auto">@foreach(var r in s.Rows){<details class="mb-2"><summary>@r.Title · @r.CapaId @(r.Archived?"(archivo)":"")</summary><pre style="white-space:pre-wrap">@r.Text</pre></details>}</div></details>
+        <h3>Historial conservado</h3>
+        @if(v.History.Count==0){<p>No hay revisiones registradas en este periodo y ámbito.</p>}
+        @foreach(var e in v.History.OrderByDescending(e=>e.Sequence))
+        {
+            var snap=CapaCoverageService.Snapshot(e);
+            <details class="border rounded p-3 mb-2"><summary>Entrada @e.Sequence · @(e.Kind==CapaCoverageKind.REVIEW_WITHDRAWN?"Retirada":CapaCoverageService.Conclusion(CapaCoverageService.Form(e).Conclusion)) · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm") UTC · @e.RecordedByName</summary>
+                <p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason</p>
+                <pre style="white-space:pre-wrap">@CapaCoverageService.Describe(CapaCoverageService.Form(e))</pre>
+                <pre style="white-space:pre-wrap">Evidencia fijada: @CapaCoverageService.DescribeEvidence(e)</pre>
+                <p>Fuente capturada @snap.CaptureUtc.ToString("O"), @snap.Rows.Count filas. Huella @snap.Fingerprint. La coincidencia con la fuente actual no convierte una entrada histórica en vigente.</p>
+                <details><summary>Ver datos conservados en esta entrada</summary><div style="max-height:28rem;overflow:auto">@foreach(var r in snap.Rows){<h5>@r.Title · @r.CapaId</h5><pre style="white-space:pre-wrap">@r.Text</pre>}</div></details>
+                @if(v.CanPrint&&v.RecordId.HasValue){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(v.RecordId.Value,e.Id)">PDF de esta entrada e historial</button>}
+            </details>
+        }
+        @if(v.CanRecord)
+        {
+            <h3 class="mt-4">Nueva revisión firmada</h3>
+            <p>No edita ni elimina entradas anteriores; tampoco aprueba automáticamente la población institucional.</p>
+            <fieldset disabled="@busy" class="border rounded p-3">
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="operation" @bind:after="ResetForm"><option value="@CapaCoverageKind.REVIEW_RECORDED">Registrar nueva revisión</option>@if(v.CanWithdraw&&v.Active!=null){<option value="@CapaCoverageKind.REVIEW_WITHDRAWN">Retirar revisión activa por error (admin)</option>}</select></label>
+                @if(operation==CapaCoverageKind.REVIEW_RECORDED)
+                {
+                    <label class="d-block mb-3">Conclusión expresa<select class="form-select" @bind="form.Conclusion"><option value="">Seleccione conclusión</option><option value="@CapaCoverageConclusion.GAPS_IDENTIFIED">Brechas identificadas</option>@if(s.IncludeArchived){<option value="@CapaCoverageConclusion.LOCAL_INVENTORY_RECONCILED">Inventario local conciliado (declaración documental)</option>}</select></label>
+                    <label class="d-block mb-3">Referencia del inventario maestro (código, versión y ubicación)<input class="form-control" maxlength="1500" @bind="form.MasterReference" /></label>
+                    <label class="d-block mb-3">Ámbito y fuentes cotejadas<textarea class="form-control" maxlength="6000" @bind="form.ScopeAndSources"></textarea></label>
+                    <div class="row mb-3"><label class="col-md-6">CAPA declaradas en el inventario maestro<input type="number" min="0" class="form-control" @bind="form.MasterCount" /></label><label class="col-md-6">CAPA externas pendientes de incorporar/conciliar<input type="number" min="0" class="form-control" @bind="form.MissingExternalCount" /></label></div>
+                    <label class="d-block"><input type="checkbox" @bind="form.OriginalsChecked" /> Objetivos originales contrastados con fuente primaria</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.EarlierPendingChecked" /> Pendientes anteriores cotejados, sin ocultarlos por prórrogas</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.RecurrencesChecked" /> Recurrencias y relaciones cotejadas</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.ArchivedCancelledChecked" /> Archivo, canceladas y cerradas cotejadas</label>
+                    <label class="d-block"><input type="checkbox" @bind="form.DuplicatesChecked" /> Duplicados e identidad de expedientes cotejados</label>
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.NoActivityChecked" /> Ausencia de actividad documentada (solo si cero casos)</label>
+                    <label class="d-block mb-3">Brechas y casos pendientes de conciliar<textarea class="form-control" maxlength="6000" @bind="form.Differences"></textarea></label>
+                }
+                <label class="d-block mb-3">@(operation==CapaCoverageKind.REVIEW_WITHDRAWN?"Error factual que justifica retirar":"Hallazgos del cotejo")<textarea class="form-control" maxlength="6000" @bind="form.Findings"></textarea></label>
+                <label class="d-block mb-3">Responsable, acciones y revisión prevista<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndOwner"></textarea></label>
+                <label class="d-block mb-3">Evidencia en gestor documental (actual, aprobada y en vigor)<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                <label class="d-block mb-3">Motivo de esta entrada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                <label class="d-block mb-3">Contraseña de su cuenta actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                <button class="btn btn-primary" @onclick="Record" disabled="@(from.Date!=s.From||to.Date!=s.To||archived!=s.IncludeArchived)">Firmar y registrar (no activa I-08)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private CapaCoverageView? view;private DateTime from,to;private bool busy,archived;private string? error,message;private string password="",reason="";private CapaCoverageForm form=new();private CapaCoverageKind operation;
+    protected override async Task OnInitializedAsync(){await Work(async()=>{var initial=await Coverage.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,new(2000,1,1),new(2000,1,1));(from,to)=CapaFollowupService.Quarter(initial.Current.LocalDay);view=await Coverage.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);});}
+    private void ResetForm(){form=new();password="";reason="";}
+    private async Task Load(){view=await Coverage.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to,archived);operation=CapaCoverageKind.REVIEW_RECORDED;ResetForm();}
+    private Task Refresh()=>Work(Load);
+    private Task Record()=>Work(async()=>{if(view==null)return;var s=view.Current;try{await Coverage.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,s.From,s.To,s.IncludeArchived,view.Token,s.Fingerprint,operation,form,password,reason);}finally{password="";}await Load();message="Entrada conservada y auditada. I-08 no se ha activado ni calculado.";});
+    private Task Export(Guid record,Guid entry)=>Work(async()=>{var pdf=await Coverage.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,record,entry);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la fuente o la revisión; vuelva a consultar antes de decidir.";}catch(UnauthorizedAccessException){error="No dispone de permisos vigentes o la cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"CAPA coverage {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

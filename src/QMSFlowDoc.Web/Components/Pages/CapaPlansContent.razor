@@ -1,0 +1,148 @@
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@inject CapaPlanService Plans
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<CapaPlansContent> Logger
+
+<PageTitle>Plazos, ejecución y eficacia CAPA - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/quality">Volver a No Conformidades</a>
+    <h2 class="mt-3">Plazos originales, ejecución y eficacia CAPA</h2>
+    <a class="btn btn-outline-primary mb-3" href="/quality/capa-followup">Seguimiento por periodo y pendientes anteriores</a>
+    <div class="alert alert-info">@CapaPlanService.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex gap-3 align-items-end mb-3"><button class="btn btn-outline-primary" disabled="@busy" @onclick="Refresh">Actualizar</button>@if(view?.CanWithdraw==true){<label><input type="checkbox" @bind="archived" disabled="@busy" /> Incluir papelera (solo consulta)</label>}</div>
+    @if(view is{}v)
+    {
+        <p class="small">Captura @v.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Los vencimientos de la ficha heredada se muestran aparte. No se sincronizan ni se inventa una historia de prórrogas pasada.</p>
+        <div class="table-responsive" style="max-height:30rem;overflow:auto"><table class="table table-bordered table-sm align-middle">
+            <thead class="table-light sticky-top"><tr><th>NC / CAPA</th><th>Fuente heredada</th><th>Original protegido</th><th>Operativo controlado</th><th>Acciones</th></tr></thead>
+            <tbody>@foreach(var c in v.Rows){<tr>
+                <td>@c.NCTitle<br />@c.Description<br /><small>@c.CapaId</small>@if(c.Archived){<span class="badge bg-secondary">Papelera/padre no disponible</span>}</td>
+                <td>@c.SourceStatus<br />Plazo: @CapaPlanService.Date(c.SourceDue)<br /><small>No demuestra eficacia ni fecha objetivo original.</small></td>
+                <td>Implantación: @CapaPlanService.Date(c.State.OriginalImplementation)<br />Cierre con eficacia: @CapaPlanService.Date(c.State.OriginalFinal)</td>
+                <td>Implantación: @CapaPlanService.Date(c.State.CurrentImplementation)<br />Cierre con eficacia: @CapaPlanService.Date(c.State.CurrentFinal)<br /><strong>@CapaPlanService.DisplayProgress(c)</strong></td>
+                <td><button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="()=>Select(c)">Ver control</button>@if(v.CanPrint){<button class="btn btn-sm btn-outline-secondary ms-1" disabled="@busy" @onclick="()=>Export(c.CapaId)">PDF del control</button>}</td>
+            </tr>}</tbody>
+        </table></div>
+        @if(selected is{}s)
+        {
+            <section class="card mt-3"><div class="card-body">
+                <h4>CAPA · @s.CapaId</h4><p>@s.Description</p>
+                <p>Original de cierre con eficacia: <strong>@CapaPlanService.Date(s.State.OriginalFinal)</strong>; operativo controlado: <strong>@CapaPlanService.Date(s.State.CurrentFinal)</strong>.</p>
+                <div class="alert alert-secondary">@CapaPlanService.DisplayProgress(s). Ficha principal: @s.SourceStatus. No se cierra la NC automáticamente. Las fechas reales no se copian de CompletedAt ni de VERIFIED.</div>
+                <div class="alert @(s.PrimaryCurrent?"alert-success":"alert-warning")">@(s.PrimaryCurrent?"Ficha principal conciliada con la decisión actual.":"Conciliación de la ficha principal pendiente o desactualizada; no permite cerrar la NC controlada.") @if(s.ParentClosed){<span>La NC figura cerrada; cualquier cambio posterior a una conciliación requiere valorar su reapertura explícita.</span>}</div>
+                <section class="border rounded p-3 my-3"><h5>Recurrencias declaradas desde otros expedientes: @s.Incoming.Count</h5>
+                    @if(s.NeedsRecurrenceReview){<div class="alert alert-warning">Hay vínculos actuales sin valoración específica de eficacia. No se asume ineficacia ni se reabre la NC: debe revisar la evidencia y, si procede, registrar nueva verificación y conciliar.</div>}
+                    @foreach(var link in s.Incoming){<p class="small">Ocurrencia declarada @CapaPlanService.Date(link.OccurredOn) · entrada @link.EntryId · origen CAPA @link.OriginCapaId
+                        @if(v.Rows.Any(c=>c.CapaId==link.OriginCapaId&&!c.Archived)){<a href="@("/quality/capa-plans?action="+link.OriginCapaId)">Consultar origen</a>}else{<span>(origen no visible/papelera; el vínculo no desaparece)</span>}</p>}
+                </section>
+                @if(s.SourceStatus==CAPAStatus.VERIFIED&&(s.State.Verification==null||CapaPlanService.Form(s.State.Verification).EffectivenessResult!=CapaEffectivenessResult.EFFECTIVE)){<div class="alert alert-warning">La ficha heredada figura VERIFIED pero este control no tiene una verificación activa eficaz. Concilie la discrepancia; no homologue el estado como evidencia de eficacia.</div>}
+                @if(s.State.Plan==null){<div class="alert alert-warning">No consta plan original activo contrastado. No se usa el plazo heredado ni VERIFIED para reconstruirlo.</div>}
+                @if(!s.SourceMatches){<div class="alert alert-warning">Cambió la definición de la CAPA respecto del plan fijado. Valore el cambio; no se prorroga otra definición sin revisar el origen.</div>}
+                @if(s.State.Plan!=null){<details class="mb-3"><summary>Consultar todos los datos del plan original activo</summary><pre style="white-space:pre-wrap">@CapaPlanService.Describe(s.State.Plan)</pre></details>}
+                @if(s.State.Implementation is{}impl){<details class="mb-3"><summary>Consultar implantación real registrada</summary><pre style="white-space:pre-wrap">@CapaPlanService.Describe(impl)</pre></details>}
+                @if(s.State.Verification is{}verification){<details class="mb-3" open><summary>Última verificación activa · @CapaPlanService.Result(CapaPlanService.Form(verification).EffectivenessResult)</summary><pre style="white-space:pre-wrap">@CapaPlanService.Describe(verification)</pre></details><p class="small">Los intentos previos se conservan en la historia. No eficaz/no concluyente exige seguimiento, no se considera cierre.</p>}
+                @if(v.CanApprove&&!s.Archived&&!(s.ParentClosed&&s.History.Any(e=>e.Kind==CapaPlanKind.RECONCILE_PRIMARY)))
+                {
+                    <label class="d-block mb-3">Operación<select class="form-select" value="@kind" @onchange="ChangeKind" disabled="@busy">
+                        @if(s.State.Plan==null){<option value="@CapaPlanKind.REGISTER_PLAN">@CapaPlanService.Kind(CapaPlanKind.REGISTER_PLAN)</option>}
+                        else
+                        {
+                            @if(!s.ParentClosed){<option value="@CapaPlanKind.LINK_RECURRENCE">@CapaPlanService.Kind(CapaPlanKind.LINK_RECURRENCE)</option>}
+                            @if(!s.PrimaryCurrent&&!s.ParentClosed){<option value="@CapaPlanKind.RECONCILE_PRIMARY">@CapaPlanService.Kind(CapaPlanKind.RECONCILE_PRIMARY)</option>}
+                            @if(s.State.Implementation==null){<option value="@CapaPlanKind.RECORD_IMPLEMENTATION">@CapaPlanService.Kind(CapaPlanKind.RECORD_IMPLEMENTATION)</option>}
+                            else{<option value="@CapaPlanKind.VERIFY_EFFECTIVENESS">@CapaPlanService.Kind(CapaPlanKind.VERIFY_EFFECTIVENESS)</option>}
+                            @if(s.State.Verification==null||CapaPlanService.Form(s.State.Verification).EffectivenessResult!=CapaEffectivenessResult.EFFECTIVE)
+                            {
+                                <option value="@CapaPlanKind.EXTEND_FINAL">@CapaPlanService.Kind(CapaPlanKind.EXTEND_FINAL)</option>
+                                @if(s.State.Implementation==null){<option value="@CapaPlanKind.EXTEND_IMPLEMENTATION">@CapaPlanService.Kind(CapaPlanKind.EXTEND_IMPLEMENTATION)</option>}
+                            }
+                            @if(v.CanWithdraw){<option value="@CapaPlanKind.WITHDRAW_LAST">@CapaPlanService.Kind(CapaPlanKind.WITHDRAW_LAST)</option>}
+                        }
+                    </select></label>
+                    <fieldset disabled="@busy"><div class="row g-3">
+                    @if(kind==CapaPlanKind.REGISTER_PLAN)
+                    {
+                        <label class="col-md-4">Fecha del plan original (según evidencia)<input type="date" class="form-control" @bind="form.OriginalPlanDate" /></label>
+                        <label class="col-md-4">Implantación original (si está definida)<input type="date" class="form-control" @bind="form.OriginalImplementationDue" /></label>
+                        <label class="col-md-4">Objetivo ORIGINAL de cierre CON eficacia<input type="date" class="form-control" @bind="form.OriginalFinalDue" /></label>
+                        <label class="col-md-6">Criterios medibles de eficacia<textarea class="form-control" maxlength="6000" @bind="form.EffectivenessCriteria"></textarea></label>
+                        <label class="col-md-6">Método, fuente, periodo de observación y responsable de verificación<textarea class="form-control" maxlength="6000" @bind="form.VerificationMethod"></textarea></label>
+                        <label class="col-12"><input type="checkbox" @bind="form.OriginalDatesChecked" /> He contrastado las fechas ORIGINALES contra el plan aprobado; no son una copia no verificada del vencimiento actual.</label>
+                    }
+                    else if(kind==CapaPlanKind.LINK_RECURRENCE)
+                    {
+                        <div class="alert alert-info">Esta CAPA es el caso recurrente. Seleccione una CAPA antecedente de OTRA NC y justifique la relación con evidencia. No se infiere por similitud, no se duplican acciones ni se reabre el antecedente automáticamente.</div>
+                        <label class="col-md-8">CAPA antecedente<select class="form-select" @bind="form.RelatedCapaId"><option value="">Seleccione otro expediente</option>@foreach(var other in v.Rows.Where(c=>!c.Archived&&c.NCId!=s.NCId)){<option value="@other.CapaId">@other.NCTitle · @other.Description · @other.CapaId</option>}</select></label>
+                        <label class="col-md-4">Fecha REAL de ocurrencia de la recurrencia<input type="date" class="form-control" @bind="form.OccurrenceDate" /></label>
+                        <label class="col-12">Criterio de relación y evidencia frente al antecedente<textarea class="form-control" maxlength="6000" @bind="form.RelationshipAssessment"></textarea></label>
+                        <label class="col-md-6">Impacto y medidas provisionales<textarea class="form-control" maxlength="6000" @bind="form.ImpactAndInterimMeasures"></textarea></label>
+                        <label class="col-md-6">Responsable de seguimiento y comunicación a ambos expedientes<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndCommunication"></textarea></label>
+                    }
+                    else if(kind==CapaPlanKind.RECONCILE_PRIMARY)
+                    {
+                        <div class="alert alert-warning">Esta operación SÍ actualiza la ficha principal: solo estado, fecha/ejecutor de implantación y referencia de eficacia. No cambia dueño ni vencimiento, no cierra/reabre la NC. La fecha de implantación no acredita una hora. Una fuente CANCELLED exige administrador para reactivarla.</div>
+                        <div class="col-12"><strong>Ficha actual</strong><pre style="white-space:pre-wrap">@CapaPlanService.PrimaryDescription(s.Primary)</pre><strong>Propuesta según decisiones activas</strong><pre style="white-space:pre-wrap">@(s.Proposed==null?"No hay propuesta sin plan activo":CapaPlanService.PrimaryDescription(s.Proposed))</pre></div>
+                        <label class="col-md-6">Motivo/impacto de conciliar o rectificar el estado anterior<textarea class="form-control" maxlength="6000" @bind="form.ImpactAndInterimMeasures"></textarea></label>
+                        <label class="col-md-6">Seguimiento y comunicación<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndCommunication"></textarea></label>
+                        <label class="col-12"><input type="checkbox" @bind="form.PrimaryReviewed" /> He contrastado ficha actual y propuesta. Autorizo el traslado explícito mostrado, sin sustituir las fechas originales ni cerrar la NC. No se deshace una conciliación retirando su recibo: cualquier corrección necesita nueva decisión y conciliación.</label>
+                    }
+                    else if(kind==CapaPlanKind.RECORD_IMPLEMENTATION)
+                    {
+                        <label class="col-md-4">Fecha REAL de implantación<input type="date" class="form-control" @bind="form.ImplementationDate" /></label>
+                        <label class="col-md-8">Persona que ejecutó la acción<select class="form-select" @bind="form.ImplementationByUserId"><option value="">Seleccione ejecutor identificado</option>@foreach(var person in v.People){<option value="@person.Id">@person.Label</option>}</select></label>
+                        <label class="col-12">Actuaciones realizadas y comprobación de implantación<textarea class="form-control" maxlength="6000" @bind="form.ImplementationDetails"></textarea></label>
+                        <label class="col-12">Seguimiento, periodo pendiente y comunicación a responsables<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndCommunication"></textarea></label>
+                        <p class="small">El ejecutor es quien realizó la acción, no necesariamente quien registra este formulario. Su nombre e identidad quedan fijados desde la cuenta seleccionada. Una cuenta inactiva solo sirve como referencia histórica; no recibe permisos.</p>
+                    }
+                    else if(kind==CapaPlanKind.VERIFY_EFFECTIVENESS)
+                    {
+                        <div class="alert alert-warning">Debe verificar una persona distinta del ejecutor, con sus propios permisos y contraseña. Contraste todos los criterios y el periodo de observación del plan. Una nueva verificación conserva los intentos anteriores.</div>
+                        <label class="col-md-4">Inicio de observación<input type="date" class="form-control" @bind="form.ObservationStart" /></label>
+                        <label class="col-md-4">Fin de observación<input type="date" class="form-control" @bind="form.ObservationEnd" /></label>
+                        <label class="col-md-4">Fecha REAL de verificación<input type="date" class="form-control" @bind="form.VerificationDate" /></label>
+                        <label class="col-md-6">Resultado<select class="form-select" @bind="form.EffectivenessResult"><option value="">Seleccione resultado</option>@foreach(var result in Enum.GetValues<CapaEffectivenessResult>()){<option value="@result">@CapaPlanService.Result(result)</option>}</select></label>
+                        <label class="col-md-6">Recurrencia durante el periodo observado<select class="form-select" @bind="form.RecurrenceObservation"><option value="">Seleccione valoración</option>@foreach(var recurrence in Enum.GetValues<CapaRecurrenceObservation>()){<option value="@recurrence">@CapaPlanService.Recurrence(recurrence)</option>}</select></label>
+                        <label class="col-12">Hallazgos y comparación con CADA criterio del plan<textarea class="form-control" maxlength="6000" @bind="form.Findings"></textarea></label>
+                        <label class="col-md-6">Impacto y medidas provisionales / justificación de no necesarias<textarea class="form-control" maxlength="6000" @bind="form.ImpactAndInterimMeasures"></textarea></label>
+                        <label class="col-md-6">Seguimiento, acciones pendientes y comunicación<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndCommunication"></textarea></label>
+                        <label class="col-12"><input type="checkbox" @bind="form.CriteriaReviewed" /> He contrastado los hallazgos con los criterios y periodo de observación del plan aprobado. El periodo y el resultado tienen evidencia documental; no los deduzco del estado heredado.</label>
+                        @if(s.Incoming.Count>0){<label class="col-12"><input type="checkbox" @bind="form.RecurrenceLinksReviewed" /> He revisado TODOS los @s.Incoming.Count vínculos activos de otros expedientes que muestra esta consulta, su fecha y evidencia. Los hallazgos explican su impacto sobre la eficacia y el periodo observado; no basta marcar ausencia de recurrencia.</label>}
+                    }
+                    else
+                    {
+                        @if(kind!=CapaPlanKind.WITHDRAW_LAST){<label class="col-md-4">Nueva fecha operativa<input type="date" class="form-control" @bind="form.NewDue" /></label>}
+                        <label class="col-md-6">@(kind==CapaPlanKind.WITHDRAW_LAST?"Error factual y evidencia para retirarlo":"Impacto del retraso y medidas provisionales")<textarea class="form-control" maxlength="6000" @bind="form.ImpactAndInterimMeasures"></textarea></label>
+                        <label class="col-md-6">Seguimiento y comunicación a responsables<textarea class="form-control" maxlength="6000" @bind="form.FollowUpAndCommunication"></textarea></label>
+                    }
+                        <label class="col-12">Evidencia del Gestor Documental, versión aprobada<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione versión</option>@foreach(var d in v.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                        <label class="col-12">Motivo de la decisión<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                        <label class="col-md-6">Su contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" /></label>
+                        <label class="col-12"><input type="checkbox" @bind="confirm" /> Confirmo los datos y la evidencia. @(kind==CapaPlanKind.WITHDRAW_LAST?"Se anula solo la última entrada activa por error, sin borrar la historia.":"Esta decisión no certifica eficacia ni cumplimiento en el plazo original.")</label>
+                    </div></fieldset>
+                    <button class="btn btn-primary mt-3" disabled="@(busy||!confirm)" @onclick="Record">Confirmar y registrar decisión</button>
+                }
+                <details class="mt-4"><summary>Historia íntegra: @s.History.Count entradas</summary>@foreach(var e in s.History.Reverse()){<details class="border rounded p-2 mb-2"><summary>@e.Sequence · @CapaPlanService.Kind(e.Kind) · @e.RecordedByName</summary><pre style="white-space:pre-wrap">@CapaPlanService.Describe(e)</pre></details>}</details>
+            </div></section>
+        }
+    }
+</div>
+@code{
+    [Parameter]public Guid? InitialAction{get;set;}
+    private CapaPlanView? view;private CapaPlanCard? selected;private CapaPlanKind kind;private CapaPlanForm form=new();
+    private bool busy,archived,confirm;private string password="",reason="";private string? error,message;
+    protected override Task OnInitializedAsync()=>Work(Read);
+    private async Task Read(){view=await Plans.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,archived);var id=selected?.CapaId??InitialAction;if(id.HasValue){var c=view.Rows.SingleOrDefault(c=>c.CapaId==id);if(c!=null)Select(c);else selected=null;}}
+    private void Select(CapaPlanCard c){selected=c;kind=c.State.Plan==null?CapaPlanKind.REGISTER_PLAN:c.State.Implementation==null?CapaPlanKind.RECORD_IMPLEMENTATION:CapaPlanKind.VERIFY_EFFECTIVENESS;Reset();}
+    private void Reset(){form=new();password=reason="";confirm=false;}
+    private void ChangeKind(ChangeEventArgs e){if(Enum.TryParse<CapaPlanKind>(e.Value?.ToString(),out var k)){kind=k;Reset();}}
+    private Task Refresh()=>Work(Read);
+    private Task Record()=>Work(async()=>{if(selected==null)return;var reconciliation=kind==CapaPlanKind.RECONCILE_PRIMARY;if(reconciliation)form.PrimarySourceHash=selected.PrimaryHash;if(kind==CapaPlanKind.LINK_RECURRENCE)form.RelatedSourceHash=view?.Rows.SingleOrDefault(c=>c.CapaId==form.RelatedCapaId)?.PrimaryHash??"";if(kind==CapaPlanKind.VERIFY_EFFECTIVENESS&&form.RecurrenceLinksReviewed)form.RecurrenceReviewHash=selected.IncomingDigest;await Plans.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.CapaId,selected.Token,selected.SourceHash,kind,form,password,reason);await Read();message=reconciliation?"Ficha CAPA conciliada y antes/después conservado con auditoría autenticada. No se ha cerrado la NC ni calculado I-08.":"Decisión registrada; no cambia por sí sola la ficha principal. Revise si necesita una nueva conciliación. No se ha cerrado la NC ni calculado I-08.";});
+    private Task Export(Guid id)=>Work(async()=>{if(view==null)return;var pdf=await Plans.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,id,view.IncludeArchived);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> f){if(busy)return;busy=true;error=message=null;try{await f();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="La ficha o su control ha cambiado. Actualice y revise antes de repetir.";}catch(UnauthorizedAccessException){error="No dispone de los permisos actuales necesarios o la cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"CAPA plan error {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{password="";confirm=false;busy=false;}}
+}

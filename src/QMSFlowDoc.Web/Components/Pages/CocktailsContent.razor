@@ -1,0 +1,318 @@
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Web.Services
+@inject CocktailService Cocktails
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<CocktailsContent> Logger
+
+<section aria-labelledby="cocktails-heading">
+    <h2 id="cocktails-heading" class="h5 fw-bold"><i class="bi bi-droplet-half me-2" aria-hidden="true"></i>Cócteles de reactivos</h2>
+    <p>Recetas versionadas, preparación por lotes, control de caducidad y etiquetas de 55 × 25 mm.</p>
+    <details class="mb-3"><summary>Qué controla QMS y qué debe validar el laboratorio</summary>
+        <p>La titulación, compatibilidad, orden de adición, conservación y estabilidad deben estar documentados en el PNT y en su validación local. No se asignan plazos de estabilidad por fluorocromo ni se declara validación EuroFlow automáticamente. Cada lote se prepara pendiente de QC; solo se libera tras registrar un resultado conforme.</p>
+        <p>El stock de origen está contado en viales: se conservan los µL añadidos sin restarlos al contador de viales. Compruebe físicamente el volumen disponible. Las existencias restantes del cóctel son teóricas y no incluyen pérdidas no registradas.</p>
+        <a href="https://euroflow.org/protocols/" target="_blank" rel="noopener">Protocolos oficiales EuroFlow</a>
+        · <a href="https://www.cytometry.org/web/modules/Module_16.pdf" target="_blank" rel="noopener">Guía ICCS sobre cócteles</a>
+    </details>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (message is not null) { <div class="alert alert-success" role="status">@message</div> }
+    @if (view is null)
+    {
+        <p>Se necesita permiso de lectura de Inventario para consultar los cócteles.</p>
+    }
+    else
+    {
+        <fieldset disabled="@busy" class="border-0 p-0">
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button class="btn @(showRecipes ? "btn-outline-primary" : "btn-primary")" @onclick="() => ChangeView(false)">Lotes preparados</button>
+                <button class="btn @(showRecipes ? "btn-primary" : "btn-outline-primary")" @onclick="() => ChangeView(true)">Recetas</button>
+                <button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar</button>
+                @if (view.Actor.Permissions.CanCreate)
+                {
+                    if (showRecipes) { <button class="btn btn-outline-success ms-sm-auto" @onclick="NewRecipe">Nueva receta</button> }
+                    else { <button class="btn btn-outline-success ms-sm-auto" @onclick="NewPreparation">Preparar cóctel</button> }
+                }
+            </div>
+            @if (recipeEditor)
+            {
+                <div class="card p-3 mb-4">
+                    <h3 class="h5">Receta en borrador</h3>
+                    <div class="row g-3">
+                        <div class="col-md-4"><label for="mix-code">Código</label><input id="mix-code" class="form-control" maxlength="60" disabled="@(recipeId != Guid.Empty)" @bind="recipeCode" /></div>
+                        <div class="col-md-8"><label for="mix-name">Nombre de la mezcla</label><input id="mix-name" class="form-control" maxlength="160" @bind="form.Name" /></div>
+                        <div class="col-md-4"><label for="mix-tests">Determinaciones habituales</label><input id="mix-tests" class="form-control" type="number" min="1" max="100000" @bind="form.DefaultTests" /></div>
+                        <div class="col-md-4"><label for="mix-dose">Dosis de mezcla por muestra (µL)</label><input id="mix-dose" class="form-control" type="number" min="0.001" step="0.001" @bind="form.DosePerTestUl" /></div>
+                        <div class="col-md-4"><label for="mix-stability">Estabilidad local (días; 0: mismo día)</label><input id="mix-stability" class="form-control" type="number" min="0" max="365" @bind="form.StabilityDays" /></div>
+                    </div>
+                    <h4 class="h6 mt-3">Componentes por determinación</h4>
+                    <p class="small">Seleccione reactivos del catálogo, incluidos tampones si forman parte de la mezcla. La fluorescencia procede del maestro; el clon puede documentarse aquí.</p>
+                    @foreach (var line in form.Ingredients)
+                    {
+                        <div class="row g-2 mb-2 align-items-end" @key="line">
+                            <div class="col-md-5"><label>Reactivo
+                                <select class="form-select" value="@line.ReagentId" @onchange="e => SetIngredient(line, e)">
+                                    <option value="@Guid.Empty">Seleccione</option>
+                                    @foreach (var reagent in view.Reagents) { <option value="@reagent.Id">@reagent.Name · @reagent.Fluorescence</option> }
+                                </select></label></div>
+                            <div class="col-md-2"><label>Clon (opcional)<input class="form-control" maxlength="100" @bind="line.Clone" /></label></div>
+                            <div class="col-md-3"><label>µL por determinación<input class="form-control" type="number" min="0.001" step="0.001" @bind="line.VolumePerTestUl" /></label></div>
+                            <div class="col-md-2"><button class="btn btn-outline-danger btn-sm" @onclick="() => form.Ingredients.Remove(line)">Quitar</button></div>
+                        </div>
+                    }
+                    <div class="d-flex flex-wrap gap-2 my-2">
+                        <button class="btn btn-outline-primary btn-sm" @onclick="() => form.Ingredients.Add(new())" disabled="@(form.Ingredients.Count >= 60)">Añadir componente</button>
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => form.DosePerTestUl = form.Ingredients.Sum(i => i.VolumePerTestUl)">Usar la suma como dosis (@F(form.Ingredients.Sum(i => i.VolumePerTestUl)) µL)</button>
+                    </div>
+                    <label for="mix-storage">Conservación</label><textarea id="mix-storage" class="form-control mb-2" maxlength="1000" @bind="form.StorageConditions"></textarea>
+                    <label for="mix-protocol">Preparación, orden de adición y precauciones según PNT</label><textarea id="mix-protocol" class="form-control mb-2" maxlength="4000" @bind="form.PreparationInstructions"></textarea>
+                    <label for="mix-stability-ref">Referencia y alcance de titulación, compatibilidad y estudio de estabilidad</label><textarea id="mix-stability-ref" class="form-control mb-2" maxlength="4000" @bind="form.StabilityAndTitrationReference"></textarea>
+                    <label for="mix-doc">PDF del Gestor Documental (opcional, versión exacta)</label><select id="mix-doc" class="form-select mb-2" @bind="form.EvidenceVersionId"><option value="">Sin enlace adicional</option>@foreach (var doc in view.Documents) { <option value="@doc.Id">@doc.Label</option> }</select>
+                    <label for="mix-qc">Criterios de QC y de comparación entre lotes</label><textarea id="mix-qc" class="form-control mb-2" maxlength="4000" @bind="form.QualityCriteria"></textarea>
+                    <label for="mix-reason">Motivo de alta o revisión</label><textarea id="mix-reason" class="form-control mb-3" maxlength="4000" @bind="notes"></textarea>
+                    <div><button class="btn btn-primary me-2" @onclick="SaveRecipeAsync">Guardar borrador</button><button class="btn btn-light" @onclick="() => recipeEditor = false">Cancelar</button></div>
+                </div>
+            }
+            else if (preparing)
+            {
+                <div class="card p-3 mb-4">
+                    <h3 class="h5">Preparar lote de cóctel</h3>
+                    <label for="mix-recipe">Receta aprobada</label>
+                    <select id="mix-recipe" class="form-select mb-3" value="@preparation.RecipeId" @onchange="SelectPreparationRecipe">
+                        <option value="@Guid.Empty">Seleccione</option>
+                        @foreach (var recipe in view.Recipes.Where(r => r.Status == CocktailRecipeStatus.APPROVED))
+                        { <option value="@recipe.Id">@recipe.Code · v@(recipe.Version) · @CocktailService.Definition(recipe).Name</option> }
+                    </select>
+                    @if (PreparationRecipe is { } definition)
+                    {
+                        <p class="small">@definition.PreparationInstructions<br />@definition.StorageConditions</p>
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-3"><label for="mix-prepared">Fecha real de preparación</label><input id="mix-prepared" type="date" class="form-control" @bind="preparation.PreparedOn" /></div>
+                            <div class="col-md-3"><label for="mix-expiry">Caducidad manual</label><input id="mix-expiry" type="date" class="form-control" @bind="preparation.ExpiresOn" /></div>
+                            <div class="col-md-3"><label for="mix-count">Determinaciones a preparar</label><input id="mix-count" type="number" min="1" max="100000" class="form-control" @bind="preparation.Tests" /></div>
+                            <div class="col-md-3"><label for="mix-excess">Exceso (%)</label><input id="mix-excess" type="number" min="0" max="50" step="0.1" class="form-control" @bind="preparation.ExcessPercent" /></div>
+                        </div>
+                        @if (Preview is { } plan)
+                        {
+                            <p class="alert alert-info">Preparar @F(plan.TotalUl) µL; dispensar @F(definition.DosePerTestUl) µL por muestra. Capacidad teórica: @plan.TheoreticalTests determinaciones, incluido el exceso.
+                                @if (ExpiryLimit is { } limit) { <strong>Caducidad máxima: @limit.ToString("dd/MM/yyyy").</strong> }
+                                else { <span>Seleccione los lotes y, cuando proceda, su fecha de apertura para calcular la caducidad máxima.</span> }
+                            </p>
+                        }
+                        @foreach (var (ingredient, index) in definition.Ingredients.Select((item, index) => (item, index)))
+                        {
+                            var selection = preparation.Lots.Single(l => l.ReagentId == ingredient.ReagentId);
+                            var lotChoice = view.ActiveLots.FirstOrDefault(l => l.Id == selection.LotId);
+                            <div class="border rounded p-3 mb-2" @key="ingredient.ReagentId">
+                                <strong>@ingredient.ReagentName · @ingredient.Fluorescence</strong> · Clon @ingredient.Clone
+                                <p class="small mb-2">Volumen a añadir: @(Preview is { } currentPlan ? F(currentPlan.ComponentVolumes[index]) : "Revise la cantidad") µL</p>
+                                <label class="d-block">Lote en uso
+                                    <select class="form-select" @bind="selection.LotId" @bind:after="() => selection.OpenedOn = null">
+                                        <option value="@Guid.Empty">Seleccione lote en uso</option>
+                                        @foreach (var lot in view.ActiveLots.Where(l => l.ReagentId == ingredient.ReagentId))
+                                        { <option value="@lot.Id">@lot.LotNumber · cad. @lot.ExpiryOn.ToString("dd/MM/yyyy") · apertura @(lot.OpenedOn?.ToString("dd/MM/yyyy") ?? "sin registrar")</option> }
+                                    </select>
+                                </label>
+                                @if (lotChoice is { OpenedOn: null })
+                                {
+                                    <label class="mt-2">Fecha de apertura (si se conoce; obligatoria si hay plazo tras apertura)
+                                        <input type="date" class="form-control" @bind="selection.OpenedOn" />
+                                    </label>
+                                }
+                                @if (!view.ActiveLots.Any(l => l.ReagentId == ingredient.ReagentId))
+                                { <p class="text-danger small mb-0">No hay lotes en uso elegibles. Revise estado, caducidad y existencias en Inventario.</p> }
+                            </div>
+                        }
+                        <label for="mix-location">Ubicación del lote preparado</label><input id="mix-location" class="form-control mb-2" maxlength="300" @bind="preparation.Location" />
+                        <label for="mix-prep-notes">Comprobaciones realizadas e incidencias de preparación (sin datos de pacientes)</label><textarea id="mix-prep-notes" class="form-control mb-2" maxlength="4000" @bind="preparation.Notes"></textarea>
+                        <label class="d-block mb-2"><input type="checkbox" class="form-check-input me-2" @bind="preparation.VolumesAndIdentityChecked" />He comprobado identidad, volúmenes pipeteados y volumen suficiente de cada vial. El lote queda pendiente de QC.</label>
+                        <label for="mix-prep-password">Su contraseña actual</label><input id="mix-prep-password" type="password" autocomplete="current-password" class="form-control mb-3" @bind="password" @bind:event="oninput" />
+                        <button class="btn btn-primary me-2" @onclick="PrepareAsync">Registrar preparación</button>
+                    }
+                    <button class="btn btn-light" @onclick="() => preparing = false">Cancelar</button>
+                </div>
+            }
+            else if (showRecipes)
+            {
+                <div class="table-responsive mb-3"><table class="table"><thead><tr><th>Receta / versión</th><th>Composición</th><th>Estado</th><th></th></tr></thead><tbody>
+                    @foreach (var recipe in view.Recipes)
+                    {
+                        var definition = CocktailService.Definition(recipe);
+                        <tr><td>@recipe.Code / v@(recipe.Version)<br />@definition.Name</td><td>@definition.Ingredients.Count componentes · @F(definition.DosePerTestUl) µL/muestra</td><td>@RecipeStatus(recipe.Status)</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenRecipe(recipe.Id)">Ver receta</button></td></tr>
+                    }
+                    @if (view.Recipes.Count == 0) { <tr><td colspan="4">No hay recetas. Cree un borrador y apruébelo antes de preparar un lote.</td></tr> }
+                </tbody></table></div>
+                @if (SelectedRecipe is { } selectedRecipe)
+                {
+                    var definition = CocktailService.Definition(selectedRecipe);
+                    <article class="card p-3 mb-3">
+                        <h3 class="h5">@selectedRecipe.Code / v@(selectedRecipe.Version) · @definition.Name</h3>
+                        <p>@RecipeStatus(selectedRecipe.Status) · @F(definition.DosePerTestUl) µL/muestra · @definition.DefaultTests determinaciones habituales</p>
+                        <ul>@foreach (var ingredient in definition.Ingredients) { <li>@ingredient.ReagentName · @ingredient.Fluorescence · clon @ingredient.Clone · @F(ingredient.VolumePerTestUl) µL</li> }</ul>
+                        <p class="text-break">@definition.PreparationInstructions<br />@definition.StorageConditions<br />Estabilidad local: @definition.StabilityDays días<br />@definition.StabilityAndTitrationReference<br />@definition.EvidenceSnapshot<br />QC: @definition.QualityCriteria</p>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            @if (view.Actor.Permissions.CanEdit && selectedRecipe.Status == CocktailRecipeStatus.DRAFT) { <button class="btn btn-outline-primary" @onclick="EditRecipe">Editar borrador</button> }
+                            @if (view.Actor.Permissions.CanCreate) { <button class="btn btn-outline-primary" @onclick="ReviseRecipe">Nueva revisión</button> }
+                            @if (view.Actor.Permissions.CanPrint) { <button class="btn btn-outline-secondary" @onclick="ExportRecipeAsync">PDF receta</button> }
+                        </div>
+                        @if (view.Actor.Permissions.CanApprove && selectedRecipe.Status != CocktailRecipeStatus.OBSOLETE)
+                        {
+                            <label for="mix-recipe-decision">Motivo y comprobación de evidencia</label><textarea id="mix-recipe-decision" class="form-control mb-2" maxlength="4000" @bind="notes"></textarea>
+                            <label for="mix-recipe-password">Su contraseña actual</label><input id="mix-recipe-password" class="form-control mb-2" type="password" autocomplete="current-password" @bind="password" @bind:event="oninput" />
+                            <div>@if (selectedRecipe.Status == CocktailRecipeStatus.DRAFT) { <button class="btn btn-success me-2" @onclick="ApproveRecipeAsync">Aprobar receta</button> }<button class="btn btn-outline-warning" @onclick="ObsoleteRecipeAsync">Pasar a obsoleta</button></div>
+                        }
+                    </article>
+                }
+            }
+            else
+            {
+                <label for="mix-search">Buscar lote, receta o nombre</label><input id="mix-search" type="search" class="form-control mb-2" @bind="search" @bind:event="oninput" />
+                <div class="table-responsive"><table class="table"><thead><tr><th>Lote de mezcla</th><th>Preparación / caducidad</th><th>Estado</th><th>Volumen teórico restante</th><th></th></tr></thead><tbody>
+                    @foreach (var batch in FilteredBatches)
+                    {
+                        <tr><td>@batch.LotNumber<br />@CocktailService.Definition(batch).Name<br />@batch.RecipeCode / v@(batch.RecipeVersion)</td><td>@batch.PreparedOn.ToString("dd/MM/yyyy")<br />@batch.ExpiresOn.ToString("dd/MM/yyyy")</td><td>@CocktailPdfService.Status(batch, DateTime.Today)</td><td>@F(batch.RemainingVolumeUl) µL</td><td><button class="btn btn-outline-primary btn-sm" @onclick="() => OpenBatch(batch.Id)">Ver lote</button></td></tr>
+                    }
+                    @if (!FilteredBatches.Any()) { <tr><td colspan="5">No hay lotes que coincidan con la búsqueda.</td></tr> }
+                </tbody></table></div>
+                @if (SelectedBatch is { } selected)
+                {
+                    <article class="card p-3">
+                        <h3 class="h5">@selected.LotNumber · @CocktailService.Definition(selected).Name</h3>
+                        <p>@CocktailPdfService.Status(selected, DateTime.Today) · @F(selected.TotalVolumeUl) µL preparados · @selected.TheoreticalTests determinaciones teóricas</p>
+                        @if (!string.IsNullOrWhiteSpace(selected.CurrentWarning)) { <p class="alert alert-warning">@selected.CurrentWarning</p> }
+                        <p>Preparó @selected.PreparedByName · @selected.PreparedOn.ToString("dd/MM/yyyy") · caducidad @selected.ExpiresOn.ToString("dd/MM/yyyy")<br />Ubicación: @selected.Location · dosis @F(selected.DosePerTestUl) µL/muestra</p>
+                        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Reactivo / fluorocromo / clon</th><th>Lote fuente</th><th>µL añadidos</th><th>Caducidad efectiva</th></tr></thead><tbody>
+                            @foreach (var component in selected.Components) { <tr><td>@component.ReagentName · @component.Fluorescence · @component.Clone</td><td>@component.SourceLotNumber</td><td>@F(component.VolumeUl)</td><td>@component.EffectiveExpiryOn.ToString("dd/MM/yyyy")</td></tr> }
+                        </tbody></table></div>
+                        @if (view.Actor.Permissions.CanPrint)
+                        {
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <button class="btn btn-primary" disabled="@busy" @onclick="PrintLabelAsync">Imprimir etiqueta 55 × 25 mm</button>
+                                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => ExportBatchAsync(true)">Descargar PDF de etiqueta</button>
+                                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => ExportBatchAsync(false)">PDF ficha e historial</button>
+                            </div>
+                            <p class="small text-muted">Imprimir la etiqueta al 100 %, sin ajustar a página. Puede incluir etiquetas de continuación; no omiten componentes.</p>
+                        }
+                        @if (selected.Status is not (CocktailBatchStatus.VOID or CocktailBatchStatus.CONSUMED))
+                        {
+                            <label for="mix-operation">Actuación</label><select id="mix-operation" class="form-select mb-2" @bind="operation">
+                                <option value="">Seleccione</option>
+                                @if (view.Actor.Permissions.CanApprove) { <option value="RELEASE">Registrar QC conforme y liberar</option><option value="BLOCK">Bloquear / QC no conforme</option> }
+                                @if (view.Actor.Permissions.CanEdit) { <option value="USE">Registrar determinaciones utilizadas</option> }
+                                @if (view.Actor.IsAdmin && view.Actor.Permissions.CanDelete) { <option value="VOID">Anular preparación errónea, sin borrar</option> }
+                            </select>
+                            @if (operation == "USE") { <label for="mix-used">Número de determinaciones utilizadas</label><input id="mix-used" type="number" min="1" class="form-control mb-2" @bind="usedTests" /> }
+                            @if (operation == "RELEASE")
+                            {
+                                <label class="d-block mb-2"><input type="checkbox" class="form-check-input me-2" @bind="qualityPassed" />QC y comparación entre lotes conformes con los criterios de la receta</label>
+                                <label for="mix-qc-document">PDF de QC (opcional; si no, cite la evidencia recuperable en el resultado)</label><select id="mix-qc-document" class="form-select mb-2" @bind="qcEvidence"><option value="">Sin enlace adicional</option>@foreach (var doc in view.Documents) { <option value="@doc.Id">@doc.Label</option> }</select>
+                            }
+                            <label for="mix-action">Resultado, evidencia y motivo (sin datos de pacientes)</label><textarea id="mix-action" class="form-control mb-2" maxlength="4000" @bind="notes"></textarea>
+                            <label for="mix-password">Su contraseña actual</label><input id="mix-password" class="form-control mb-2" type="password" autocomplete="current-password" @bind="password" @bind:event="oninput" />
+                            <button class="btn btn-primary" disabled="@(operation == "")" @onclick="DecideAsync">Registrar actuación</button>
+                        }
+                        <details class="mt-3"><summary>Historial de preparación, QC y uso</summary>@foreach (var entry in selected.Events.OrderBy(e => e.RecordedUtc)) { <p class="mt-2">@entry.RecordedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @entry.UserName · @entry.Kind<br />@entry.Notes<br />@entry.EvidenceSnapshot</p> }</details>
+                    </article>
+                }
+            }
+        </fieldset>
+    }
+</section>
+
+@code {
+    private CocktailView? view;
+    private bool busy, showRecipes, recipeEditor, preparing, qualityPassed;
+    private Guid recipeId, recipeToken, selectedRecipeId, selectedBatchId;
+    private string recipeCode = "", notes = "", search = "", operation = "";
+    private string? password, error, message;
+    private Guid? qcEvidence;
+    private int usedTests = 1;
+    private CocktailRecipeDefinition form = new();
+    private CocktailPreparation preparation = new();
+    private CocktailRecipe? SelectedRecipe => view?.Recipes.SingleOrDefault(r => r.Id == selectedRecipeId);
+    private CocktailBatch? SelectedBatch => view?.Batches.SingleOrDefault(b => b.Id == selectedBatchId);
+    private CocktailRecipeDefinition? PreparationRecipe => view?.Recipes.SingleOrDefault(r => r.Id == preparation.RecipeId) is { } r ? CocktailService.Definition(r) : null;
+    private CocktailPlan? Preview { get { try { return PreparationRecipe is { } r ? CocktailService.Plan(r, preparation.Tests, preparation.ExcessPercent) : null; } catch (DocumentWorkflowException) { return null; } } }
+    private DateTime? ExpiryLimit
+    {
+        get
+        {
+            if (PreparationRecipe is not { } definition || preparation.PreparedOn == default || preparation.PreparedOn.Date > DateTime.Today) return null;
+            var limit = preparation.PreparedOn.Date.AddDays(definition.StabilityDays);
+            foreach (var selection in preparation.Lots)
+            {
+                if (view?.ActiveLots.FirstOrDefault(l => l.Id == selection.LotId && l.ReagentId == selection.ReagentId) is not { } lot) return null;
+                if (lot.ExpiryOn < limit) limit = lot.ExpiryOn;
+                if (lot.OpenExpiryOn?.Date < limit) limit = lot.OpenExpiryOn.Value.Date;
+                if (lot.OpenShelfLifeDays is { } days)
+                {
+                    var opened = lot.OpenedOn ?? selection.OpenedOn;
+                    if (!opened.HasValue || opened.Value.Date > preparation.PreparedOn.Date) return null;
+                    // No need to add days when that bound cannot be the first to expire.
+                    if (days <= (limit - opened.Value.Date).TotalDays)
+                    {
+                        if (days < 0) return null;
+                        limit = opened.Value.Date.AddDays(days);
+                    }
+                }
+            }
+            return limit;
+        }
+    }
+    private IEnumerable<CocktailBatch> FilteredBatches => (view?.Batches ?? []).Where(b => (b.LotNumber + " " + b.RecipeCode + " " + CocktailService.Definition(b).Name).Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase));
+    protected override Task OnInitializedAsync() => RunAsync(Reload);
+    private async Task<ClaimsPrincipal> User() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task Reload() => view = await Cocktails.ReadAsync(await User());
+    private void Reset() { password = null; notes = ""; qualityPassed = false; qcEvidence = null; operation = ""; usedTests = 1; }
+    private void ChangeView(bool recipes) { showRecipes = recipes; recipeEditor = preparing = false; Reset(); }
+    private Task RefreshAsync() => RunAsync(Reload);
+    private void NewRecipe() { Reset(); recipeId = recipeToken = Guid.Empty; recipeCode = ""; form = new() { Ingredients = [new()] }; recipeEditor = true; preparing = false; }
+    private void OpenRecipe(Guid id) { selectedRecipeId = id; Reset(); }
+    private void OpenBatch(Guid id) { selectedBatchId = id; Reset(); }
+    private void EditRecipe() { if (SelectedRecipe is not { } r) return; Reset(); recipeId = r.Id; recipeToken = r.RevisionToken; recipeCode = r.Code; form = CocktailService.Definition(r); recipeEditor = true; }
+    private void ReviseRecipe() { if (SelectedRecipe is not { } r) return; Reset(); recipeId = recipeToken = Guid.Empty; recipeCode = r.Code; form = CocktailService.Definition(r); recipeEditor = true; }
+    private void SetIngredient(CocktailIngredient line, ChangeEventArgs e)
+    {
+        line.ReagentId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : Guid.Empty;
+        var reagent = view?.Reagents.SingleOrDefault(r => r.Id == line.ReagentId);
+        line.ReagentName = reagent?.Name ?? ""; line.Fluorescence = reagent?.Fluorescence ?? "";
+    }
+    private Task SaveRecipeAsync() => RunAsync(async () => { selectedRecipeId = await Cocktails.SaveRecipeAsync(await User(), recipeId, recipeToken, recipeCode, form, notes); recipeEditor = false; Reset(); await Reload(); message = "Receta guardada en borrador. Apruébela antes de preparar un lote."; });
+    private Task ApproveRecipeAsync() => RunAsync(async () => { await Cocktails.ApproveRecipeAsync(await User(), SelectedRecipe!.Id, SelectedRecipe.RevisionToken, password ?? "", notes); await Reload(); message = "Receta aprobada para nuevas preparaciones; no sustituye la validación local."; });
+    private Task ObsoleteRecipeAsync() => RunAsync(async () => { await Cocktails.ObsoleteRecipeAsync(await User(), SelectedRecipe!.Id, SelectedRecipe.RevisionToken, password ?? "", notes); await Reload(); message = "Receta retirada de nuevas preparaciones. Los lotes ya preparados conservan su historial."; });
+    private void NewPreparation() { Reset(); preparation = new(); preparing = true; recipeEditor = false; }
+    private void SelectPreparationRecipe(ChangeEventArgs e)
+    {
+        if (!Guid.TryParse(e.Value?.ToString(), out var id) || view?.Recipes.SingleOrDefault(r => r.Id == id) is not { } recipe) { preparation = new(); return; }
+        var definition = CocktailService.Definition(recipe);
+        preparation = new() { RecipeId = recipe.Id, RecipeToken = recipe.RevisionToken, Tests = definition.DefaultTests,
+            Lots = definition.Ingredients.Select(i => new CocktailLotSelection { ReagentId = i.ReagentId }).ToList() };
+        password = null;
+    }
+    private Task PrepareAsync() => RunAsync(async () => { selectedBatchId = await Cocktails.PrepareAsync(await User(), preparation, password ?? ""); preparing = showRecipes = false; Reset(); await Reload(); message = "Lote preparado, pendiente de QC. Los viales fuente no se han descontado por fracciones."; });
+    private Task DecideAsync() => RunAsync(async () => { await Cocktails.DecideBatchAsync(await User(), SelectedBatch!.Id, SelectedBatch.RevisionToken, operation, notes, password ?? "", qcEvidence, qualityPassed, usedTests); Reset(); await Reload(); message = "Actuación registrada con trazabilidad."; });
+    private Task PrintLabelAsync() => RunAsync(async () =>
+    {
+        var html = await Cocktails.PrintLabelAsync(await User(), SelectedBatch!.Id);
+        await JS.InvokeVoidAsync("printCocktailLabel", html);
+        message = "Diálogo de impresión solicitado. Seleccione papel de 55 × 25 mm y escala del 100 %.";
+    });
+    private Task ExportBatchAsync(bool label) => RunAsync(async () => { var batch = SelectedBatch!; var bytes = await Cocktails.ExportBatchAsync(await User(), batch.Id, label); await Download(bytes, batch.LotNumber + (label ? "_etiqueta_55x25" : "_ficha")); message = label ? "Etiqueta generada: imprima al 100 %, sin ajustar al papel." : "Ficha PDF generada."; });
+    private Task ExportRecipeAsync() => RunAsync(async () => { var r = SelectedRecipe!; await Download(await Cocktails.ExportRecipeAsync(await User(), r.Id), r.Code + "_v" + r.Version); });
+    private Task Download(byte[] bytes, string name) => JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), name + ".pdf", "application/pdf").AsTask();
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return; busy = true; error = message = null;
+        try { await action(); }
+        catch (DocumentWorkflowException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException) { error = "No tiene permisos vigentes para esta operación."; }
+        catch (DbUpdateConcurrencyException) { error = "El registro cambió. Actualice antes de continuar."; }
+        catch (Exception ex) { var id = Guid.NewGuid().ToString("N")[..8]; Logger.LogError(ex, "Cócteles: incidencia {Incident}", id); error = "No se pudo completar la operación. Incidencia: " + id; }
+        finally { password = null; busy = false; }
+    }
+    private static string F(decimal value) => value.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("es-ES"));
+    private static string RecipeStatus(CocktailRecipeStatus status) => status switch { CocktailRecipeStatus.APPROVED => "Aprobada", CocktailRecipeStatus.OBSOLETE => "Obsoleta", _ => "Borrador" };
+}

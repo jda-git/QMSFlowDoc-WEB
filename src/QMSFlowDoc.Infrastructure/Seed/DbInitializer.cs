@@ -19,7 +19,7 @@ namespace QMSFlowDoc.Infrastructure.Seed
         private const string IsoImprovementMigrationId = "20260607134000_AddIsoImprovementControls";
         private const string EfProductVersion = "9.0.0";
 
-        public static async Task SeedIdentityAsync(IServiceProvider serviceProvider)
+        public static async Task SeedIdentityAsync(IServiceProvider serviceProvider, bool managedInstallation = false)
         {
             var context = serviceProvider.GetRequiredService<QmsDbContext>();
             
@@ -129,7 +129,7 @@ namespace QMSFlowDoc.Infrastructure.Seed
             await context.SaveChangesAsync();
 
             // 3. Check for automatic legacy database migration
-            var legacyDbPath = config["LegacyMigration:SourceDbPath"];
+            var legacyDbPath = managedInstallation ? null : config["LegacyMigration:SourceDbPath"];
             
             if (!string.IsNullOrWhiteSpace(legacyDbPath) && File.Exists(legacyDbPath))
             {
@@ -293,6 +293,8 @@ namespace QMSFlowDoc.Infrastructure.Seed
 
                         foreach (var migration in customMigrations)
                         {
+                            if (migration.Table == "Risks" && await context.SystemSettings.AnyAsync(s => s.Key == "AMFE.TrialPxiRemoved"))
+                                continue; // An explicitly authorised test-data removal must not be undone by a later startup.
                             try
                             {
                                 await context.Database.ExecuteSqlRawAsync(migration.Sql);
@@ -367,7 +369,7 @@ namespace QMSFlowDoc.Infrastructure.Seed
             const string adminEmail = "admin@qmsflowdoc.com";
             
             var existingAdmin = await userManager.FindByNameAsync(adminUser);
-            if (existingAdmin == null && await context.Users.CountAsync() == 0)
+            if (!managedInstallation && existingAdmin == null && await context.Users.CountAsync() == 0)
             {
                 var admin = new ApplicationUser
                 {
@@ -412,19 +414,7 @@ namespace QMSFlowDoc.Infrastructure.Seed
             // entered and approved by the laboratory; production databases
             // must never be populated with demonstration programmes.
 
-            // 7. Enforce Quarantine status on all existing reagent lots (ISO 15189 compliance audit requirement)
-            var existingLots = await context.ReagentLots.Where(l => l.Status != LotStatus.QUARANTINE).ToListAsync();
-            if (existingLots.Any())
-            {
-                foreach (var lot in existingLots)
-                {
-                    lot.Status = LotStatus.QUARANTINE;
-                    lot.ReleaseByUserId = null;
-                    lot.ReleaseAt = null;
-                }
-                await context.SaveChangesAsync();
-                Console.WriteLine($"✔ Puestos en cuarentena {existingLots.Count} lotes existentes en la base de datos.");
-            }
+            // Lot status and release evidence belong to the audited inventory workflow, not startup seeding.
         }
 
         private static async Task EnsureDocumentTypeAsync(QmsDbContext context, string typeCode, string name, string description)
@@ -444,7 +434,7 @@ namespace QMSFlowDoc.Infrastructure.Seed
 
         private static async Task SeedDefaultRolePermissionsAsync(QmsDbContext context, RoleManager<ApplicationRole> roleManager)
         {
-            var sections = new[] { "Documents", "Inventory", "Staff", "Quality", "Equipment", "EQA", "Audit", "Methods" };
+            var sections = new[] { "Documents", "DocumentControl", "DocumentReviews", "DocumentReadings", "DocumentPublications", "ExternalDocuments", "Retention", "SupplierQualifications", "Inventory", "Staff", "Organization", "Processes", "Portfolio", "Impartiality", "ImpartialityOversight", "SecondaryUse", "SecondaryUseOversight", "Quality", "Equipment", "EQA", "Audit", "Methods" };
             
             var roles = await roleManager.Roles.ToListAsync();
             foreach (var role in roles)
@@ -562,6 +552,78 @@ namespace QMSFlowDoc.Infrastructure.Seed
                             rp.CanApprove = role.Name is "Administrador" or "Responsable calidad";
                         }
 
+                        if (section is "Organization" or "Processes" or "Portfolio")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead;
+                            rp.CanCreate = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director";
+                            rp.CanEdit = rp.CanCreate;
+                            rp.CanDelete = role.Name == "Administrador";
+                            rp.CanApprove = role.Name is "Administrador" or "Responsable calidad" or "Director";
+                        }
+
+                        if (section == "Impartiality")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = rp.CanRead; rp.CanEdit = rp.CanRead;
+                            rp.CanApprove = false; rp.CanDelete = false;
+                        }
+                        if (section is "ImpartialityOversight" or "SecondaryUseOversight")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Director";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = rp.CanRead; rp.CanEdit = rp.CanRead; rp.CanApprove = rp.CanRead;
+                            rp.CanDelete = role.Name == "Administrador";
+                        }
+                        if (section == "DocumentControl")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = rp.CanRead && role.Name != "Auditor"; rp.CanEdit = rp.CanCreate;
+                            rp.CanApprove = role.Name is "Administrador" or "Responsable calidad" or "Director";
+                            rp.CanDelete = role.Name == "Administrador";
+                        }
+                        if (section == "SupplierQualifications")
+                        {
+                            // Dossiers may reference contracts and confidential institutional evidence.
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Director"; rp.CanPrint = rp.CanRead; rp.CanCreate = rp.CanRead; rp.CanEdit = rp.CanRead; rp.CanApprove = rp.CanRead; rp.CanDelete = false;
+                        }
+                        if (section == "Retention")
+                        {
+                            // Metadata may identify restricted custodians/repositories; no global technical/auditor grant.
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Director"; rp.CanPrint = rp.CanRead; rp.CanCreate = rp.CanRead; rp.CanEdit = rp.CanRead; rp.CanApprove = rp.CanRead; rp.CanDelete = false;
+                        }
+                        if (section == "ExternalDocuments")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director"; rp.CanEdit = rp.CanCreate;
+                            rp.CanApprove = role.Name is "Administrador" or "Responsable calidad" or "Director"; rp.CanDelete = false;
+                        }
+                        if (section == "DocumentReviews")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director"; rp.CanEdit = rp.CanCreate;
+                            rp.CanApprove = role.Name is "Administrador" or "Responsable calidad" or "Director"; rp.CanDelete = role.Name == "Administrador";
+                        }
+                        if (section == "DocumentPublications")
+                        {
+                            // The dossier contains the nominal audience; recipients use their own Readings view.
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director";
+                            rp.CanPrint = rp.CanRead; rp.CanCreate = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director"; rp.CanEdit = rp.CanCreate;
+                            rp.CanApprove = role.Name is "Administrador" or "Responsable calidad" or "Director"; rp.CanDelete = false;
+                        }
+                        if (section == "DocumentReadings")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead;
+                            rp.CanEdit = role.Name is "Administrador" or "Responsable calidad" or "Director";
+                            rp.CanCreate = rp.CanEdit; rp.CanApprove = false; rp.CanDelete = false;
+                        }
+                        if (section == "SecondaryUse")
+                        {
+                            rp.CanRead = role.Name is "Administrador" or "Responsable calidad" or "Facultativo" or "Director" or "Técnico" or "Auditor";
+                            rp.CanPrint = rp.CanRead;
+                            rp.CanCreate = rp.CanRead && role.Name != "Auditor"; rp.CanEdit = rp.CanCreate;
+                            rp.CanApprove = false; rp.CanDelete = false;
+                        }
                         context.RolePermissions.Add(rp);
                     }
                 }

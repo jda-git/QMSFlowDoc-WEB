@@ -1,0 +1,276 @@
+@using System.Security.Claims
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@inject AmfeService Service
+@inject IJSRuntime JS
+@inject ILogger<AmfeContent> Logger
+
+<PageTitle>Riesgos AMFE y oportunidades - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4">
+    <a href="/improvement">Volver a Mejora Continua / histórico P×I</a>
+    <h2 class="mt-3">Riesgos AMFE y oportunidades</h2>
+    <p>Maestro ANX-CIT-005. P × S × D; severidad fija en residual. Las acciones previstas no acreditan eficacia real.</p>
+    @if (error != null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (message != null) { <div class="alert alert-success" role="status">@message</div> }
+    @if (view == null) { <p>@(busy ? "Cargando..." : "No se ha podido cargar el módulo.")</p> }
+    else
+    {
+        <div class="d-flex gap-2 flex-wrap mb-3">
+            @foreach (var type in Enum.GetValues<AmfeRecordKind>())
+            {
+                <button class="btn @(kind == type ? "btn-primary" : "btn-outline-primary")" disabled="@busy" @onclick="() => New(type)">@KindName(type)</button>
+            }
+            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="Reload">Actualizar</button>
+            @if (view.CanPrint)
+            {
+                <button class="btn btn-outline-dark" disabled="@busy" @onclick="() => Export(false, null)">PDF matriz y oportunidades</button>
+                <button class="btn btn-outline-success" disabled="@busy" @onclick="() => Export(true, null)">CSV completo</button>
+            }
+        </div>
+        @if (view.CanEdit && view.Cases.Count(c => c.Record.Kind == AmfeRecordKind.Risk) < 20)
+        {
+            <div class="alert alert-info">
+                <p>Puede preparar los 20 AMFE y las 6 oportunidades como borradores resumidos. No se aprueba la metodología, no se verifican controles y no se modifica el histórico P×I. Contraste los borradores con el anexo original.</p>
+                <button class="btn btn-primary" disabled="@busy" @onclick="Prepare">Preparar borradores del anexo</button>
+            </div>
+        }
+        <div class="table-responsive border rounded mb-4 amfe-list">
+            <table class="table table-sm table-hover mb-0">
+                <thead class="table-light"><tr><th>Código</th><th>Título / edición</th><th>Revisión</th><th>Estado</th><th>Inicial</th><th>Residual observado</th><th>Revisión prevista</th></tr></thead>
+                <tbody>
+                    @foreach (var card in view.Cases.Where(c => c.Record.Kind == kind))
+                    {
+                        <tr class="@(selected?.Record.Id == card.Record.Id ? "table-primary" : "")">
+                            <td><button class="btn btn-link p-0" disabled="@busy" @onclick="() => Select(card)">@card.Record.Code</button></td>
+                            <td>@(card.Form.Risk?.Title ?? card.Form.Opportunity?.Title ?? "Metodología " + card.Form.Method?.Edition)</td>
+                            <td>@card.Revision.Sequence</td><td>@AmfeService.StateName(card.Form.State)</td>
+                            <td>@Rating(card.Form, AmfeStage.Initial)</td><td>@Rating(card.Form, AmfeStage.ObservedResidual)</td>
+                            <td>@card.Form.Risk?.NextReviewDate?.ToString("dd/MM/yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <section class="card shadow-sm">
+            <div class="card-body">
+                <h3>@(selected == null ? "Nuevo registro" : selected.Record.Code + " · revisión " + selected.Revision.Sequence)</h3>
+                <p class="text-muted">Guardar crea una revisión nueva en borrador y deja sin efecto la aprobación/aceptación operativa anterior. Las decisiones previas permanecen en el historial.</p>
+                <fieldset disabled="@(!view.CanEdit || busy)">
+                    @if (draft.Method is { } method)
+                    {
+                        <label class="form-label">Edición de la metodología</label><input class="form-control mb-2" @bind="method.Edition" />
+                        <div class="row g-2 mb-3">
+                            <div class="col"><label>Máximo bajo</label><input type="number" class="form-control" @bind="method.LowMax" /></div>
+                            <div class="col"><label>Máximo moderado</label><input type="number" class="form-control" @bind="method.ModerateMax" /></div>
+                            <div class="col"><label>Máximo alto</label><input type="number" class="form-control" @bind="method.HighMax" /></div>
+                            <div class="col"><label>Override S=5: P×D mínimo</label><input type="number" class="form-control" @bind="method.MaximumSeverityOverrideProduct" /></div>
+                            <div class="col"><label>Rodaje mínimo (meses, 3-6)</label><input type="number" min="3" max="6" class="form-control" @bind="method.MinimumObservationMonths" /></div>
+                        </div>
+                        <label>Escala de probabilidad (P)</label><textarea class="form-control mb-2" rows="5" @bind="method.ProbabilityScale"></textarea>
+                        <label>Escala de severidad (S)</label><textarea class="form-control mb-2" rows="5" @bind="method.SeverityScale"></textarea>
+                        <label>Escala de detectabilidad (D)</label><textarea class="form-control mb-2" rows="5" @bind="method.DetectionScale"></textarea>
+                        <label>Criterios de aceptación y actuación</label><textarea class="form-control mb-2" rows="4" @bind="method.AcceptanceCriteria"></textarea>
+                        <label>Versión aprobada de ANX-CIT-005 / documento de escalas</label>
+                        <select class="form-select mb-2" @bind="method.SourceDocumentVersionId"><option value="">Pendiente de vincular</option>
+                            @foreach (var doc in view.Documents) { <option value="@doc.Id">@doc.Label</option> }
+                        </select>
+                        <div class="alert alert-info">Las escalas no se activan al guardarlas. Deben revisarse y aprobarse con contraseña. Cada riesgo se vincula a una revisión metodológica aprobada concreta.</div>
+                    }
+                    @if (draft.Risk is { } risk)
+                    {
+                        <label>Metodología aprobada utilizada</label>
+                        <select class="form-select mb-2" @bind="risk.MethodRevisionId"><option value="">Pendiente: no se calcula un NPR oficial</option>
+                            @foreach (var methodChoice in view.Methods) { <option value="@methodChoice.Id">Edición @methodChoice.Edition · revisión @methodChoice.Id</option> }
+                        </select>
+                        @foreach (var field in RiskFields(risk))
+                        {
+                            <label>@field.Label</label><textarea class="form-control mb-2" rows="2" @bind="field.Value"></textarea>
+                        }
+                        <h5 class="mt-3">Evaluaciones (valores 1 a 5)</h5>
+                        <div class="row g-2 mb-3">
+                            <div class="col"><label>P inicial</label><input type="number" min="1" max="5" class="form-control" @bind="risk.Probability" /></div>
+                            <div class="col"><label>S clínica (común)</label><input type="number" min="1" max="5" class="form-control" @bind="risk.Severity" /></div>
+                            <div class="col"><label>D inicial</label><input type="number" min="1" max="5" class="form-control" @bind="risk.Detection" /></div>
+                            <div class="col"><label>P prevista</label><input type="number" min="1" max="5" class="form-control" @bind="risk.PlannedProbability" /></div>
+                            <div class="col"><label>D prevista</label><input type="number" min="1" max="5" class="form-control" @bind="risk.PlannedDetection" /></div>
+                            <div class="col"><label>P observada</label><input type="number" min="1" max="5" class="form-control" @bind="risk.ObservedProbability" /></div>
+                            <div class="col"><label>D observada</label><input type="number" min="1" max="5" class="form-control" @bind="risk.ObservedDetection" /></div>
+                        </div>
+                        <div class="d-flex gap-3 flex-wrap mb-3">
+                            @foreach (var trigger in new[] { AmfeClinicalTrigger.PatientIdentity, AmfeClinicalTrigger.CriticalDataIntegrity, AmfeClinicalTrigger.VitalFinding })
+                            {
+                                <label><input type="checkbox" checked="@risk.ClinicalTriggers.HasFlag(trigger)" @onchange="e => Toggle(risk, trigger, e.Value is true)" /> @TriggerName(trigger)</label>
+                            }
+                        </div>
+                        <div class="alert alert-light border">
+                            @foreach (var stage in Enum.GetValues<AmfeStage>()) { <div><strong>@AmfeService.StageName(stage):</strong> @Rating(draft, stage)</div> }
+                            <small>D=1: detección casi segura; D=5: indetectable. El override inicial no desaparece por planificar acciones.</small>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col"><label>Plazo del plan</label><input type="date" class="form-control" @bind="risk.DueDate" /></div>
+                            <div class="col"><label>Próxima revisión</label><input type="date" class="form-control" @bind="risk.NextReviewDate" /></div>
+                            <div class="col"><label>Implantación real</label><input type="date" class="form-control" @bind="risk.ControlsImplementedOn" /></div>
+                            <div class="col"><label>Verificación de eficacia</label><input type="date" class="form-control" @bind="risk.EffectivenessVerifiedOn" /></div>
+                        </div>
+                        <label>Persona que verificó la eficacia</label><select class="form-select mb-2" @bind="risk.VerifiedByUserId">
+                            <option value="">Pendiente</option>@foreach (var person in view.People) { <option value="@person.Id">@person.Label</option> }
+                        </select>
+                        <label>Fundamento de la verificación</label><select class="form-select mb-2" @bind="risk.VerificationBasis">
+                            <option value="@AmfeVerificationBasis.NotSpecified">Pendiente</option>
+                            <option value="@AmfeVerificationBasis.ObservationPeriod">Periodo de observación (mínimo configurado en la metodología)</option>
+                            <option value="@AmfeVerificationBasis.TracerTest">Prueba trazadora documentada</option>
+                        </select>
+                        <label>Versión documental de evidencia de eficacia</label><select class="form-select mb-2" @bind="risk.EvidenceDocumentVersionId">
+                            <option value="">Pendiente</option>@foreach (var doc in view.Documents) { <option value="@doc.Id">@doc.Label</option> }
+                        </select>
+                    }
+                    @if (draft.Opportunity is { } opp)
+                    {
+                        <p class="alert alert-info">Las oportunidades no se puntúan con AMFE. Su aprobación autoriza la propuesta; el cierre exige demostrar el beneficio.</p>
+                        @foreach (var field in OpportunityFields(opp))
+                        {
+                            <label>@field.Label</label><textarea class="form-control mb-2" rows="2" @bind="field.Value"></textarea>
+                        }
+                        <label>Fecha objetivo</label><input type="date" class="form-control mb-2" @bind="opp.DueDate" />
+                        <label>Versión documental de evidencia de beneficio</label><select class="form-select mb-2" @bind="opp.EvidenceDocumentVersionId">
+                            <option value="">Pendiente</option>@foreach (var doc in view.Documents) { <option value="@doc.Id">@doc.Label</option> }
+                        </select>
+                    }
+                    @if (LinksList is { } links)
+                    {
+                        <details class="border rounded p-3 mb-3">
+                            <summary>Referencias a expedientes existentes (sin duplicar acciones)</summary>
+                            <p>Seleccione el expediente existente. Se verifica su existencia y el permiso vigente antes de guardar. La referencia no crea ni duplica su plan de acción.</p>
+                            <div class="d-flex gap-2"><select class="form-select" @bind="linkType">
+                                @foreach (var type in new[] { "NC", "CAPA", "Complaint", "EQA", "Indicator", "Method", "Equipment", "Document" }) { <option>@type</option> }
+                            </select><select class="form-select" @bind="linkId"><option value="">Seleccione expediente</option>
+                                @foreach (var option in view.References.Where(r => r.Type == linkType)) { <option value="@option.Id">@option.Label · @option.Id</option> }
+                            </select><button class="btn btn-outline-primary" @onclick="AddLink">Vincular</button></div>
+                            @foreach (var link in links.ToList()) { <div class="mt-2">@link.Type · @(view.References.SingleOrDefault(r => r.Type == link.Type && r.Id == link.RecordId)?.Label ?? link.RecordId.ToString()) <button class="btn btn-sm btn-outline-danger" @onclick="() => links.Remove(link)">Quitar referencia de esta revisión</button></div> }
+                        </details>
+                    }
+                    <label>Motivo del alta/cambio o justificación de la decisión</label><textarea class="form-control mb-3" rows="3" maxlength="6000" @bind="reason"></textarea>
+                    <button class="btn btn-primary mb-3" @onclick="Save">Guardar nueva revisión en borrador</button>
+                </fieldset>
+                @if (selected != null)
+                {
+                    <div class="border-top pt-3">
+                        <p>Estado guardado: <strong>@AmfeService.StateName(selected.Form.State)</strong>. @((Dirty) ? "Hay cambios sin guardar: guárdelos antes de decidir o descargar la ficha." : "")</p>
+                        @if (view.CanApprove) { <label>Contraseña de confirmación de su cuenta actual</label><input type="password" class="form-control mb-2" autocomplete="current-password" @bind="password" /> }
+                        <div class="d-flex gap-2 flex-wrap">
+                            @if (view.CanEdit && selected.Form.State == AmfeState.Draft) { <button class="btn btn-outline-primary" disabled="@(busy || Dirty)" @onclick='() => Decide("REVIEW")'>Registrar revisión</button> }
+                            @if (view.CanApprove && selected.Form.State == AmfeState.Reviewed) { <button class="btn btn-success" disabled="@(busy || Dirty)" @onclick='() => Decide("APPROVE")'>Aprobar esta revisión</button> }
+                            @if (view.IsDirector && selected.Form.Risk?.ClinicalTriggers != AmfeClinicalTrigger.None && selected.Form.Risk != null && selected.Form.State == AmfeState.Approved && !selected.Form.ResidualClinicalOverrideCleared)
+                            { <button class="btn btn-outline-warning" disabled="@(busy || Dirty)" @onclick='() => Decide("CLEAR_OVERRIDE")'>Autorizar levantamiento del override residual</button> }
+                            @if (view.CanApprove && selected.Record.Kind != AmfeRecordKind.Method && selected.Form.State == AmfeState.Approved)
+                            { <button class="btn btn-success" disabled="@(busy || Dirty)" @onclick='() => Decide("ACCEPT")'>@(kind == AmfeRecordKind.Risk ? "Aceptar residual observado" : "Cerrar con beneficio verificado")</button> }
+                            @if (view.CanApprove && selected.Record.Kind != AmfeRecordKind.Method && selected.Form.State != AmfeState.Retired)
+                            { <button class="btn btn-outline-secondary" disabled="@(busy || Dirty)" @onclick='() => Decide("RETIRE")'>Retirar con motivo</button> }
+                            @if (view.CanPrint) { <button class="btn btn-outline-dark" disabled="@(busy || Dirty)" @onclick="() => Export(false, selected.Record.Id)">PDF de ficha e historial</button> }
+                        </div>
+                    </div>
+                    <details class="mt-3"><summary>Historial completo de revisiones y decisiones</summary>
+                        @foreach (var revision in selected.Record.Revisions.OrderByDescending(r => r.Sequence))
+                        {
+                            <article class="border rounded p-3 my-2"><strong>Revisión @revision.Sequence · @AmfeService.ActionName(revision.Action)</strong>
+                                <div>@revision.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @revision.RecordedByName</div><div>@revision.Reason</div>
+                                <details><summary>Instantánea original conservada</summary><pre class="amfe-snapshot">@Pretty(revision.SnapshotJson)</pre></details>
+                            </article>
+                        }
+                    </details>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = null!;
+    private AmfeView? view;
+    private AmfeCard? selected;
+    private AmfeRecordKind kind = AmfeRecordKind.Risk;
+    private AmfeSnapshot draft = new() { Risk = new() };
+    private string? error, message;
+    private string reason = "", password = "", linkType = "NC", linkId = "";
+    private bool busy;
+    private bool Dirty => selected != null && JsonSerializer.Serialize(draft) != JsonSerializer.Serialize(selected.Form);
+    private List<AmfeLink>? LinksList => draft.Risk?.Links ?? draft.Opportunity?.Links;
+    protected override Task OnInitializedAsync() => Reload();
+    private async Task Run(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true; error = null; message = null;
+        try { await operation(); }
+        catch (DocumentWorkflowException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException ex) { error = ex.Message; view = null; }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception ex) { var id = Guid.NewGuid().ToString("N")[..8]; Logger.LogError(ex, "AMFE incident {IncidentId}", id); error = "No se pudo completar la operación. Incidencia: " + id; }
+        finally { busy = false; password = ""; }
+    }
+    private Task Reload() => Run(async () => { view = await Service.ReadAsync((await AuthState).User); if (selected != null) { var card = view.Cases.SingleOrDefault(c => c.Record.Id == selected.Record.Id); if (card != null) Select(card); } });
+    private void New(AmfeRecordKind type)
+    {
+        kind = type; selected = null; reason = ""; error = null;
+        draft = type switch { AmfeRecordKind.Method => new() { Method = new() }, AmfeRecordKind.Opportunity => new() { Opportunity = new() }, _ => new() { Risk = new() } };
+    }
+    private void Select(AmfeCard card)
+    {
+        selected = card; kind = card.Record.Kind; draft = JsonSerializer.Deserialize<AmfeSnapshot>(JsonSerializer.Serialize(card.Form))!;
+        reason = ""; password = ""; linkId = "";
+    }
+    private Task Save() => Run(async () =>
+    {
+        var id = await Service.SaveAsync((await AuthState).User, kind, selected?.Record.Id, selected?.Record.RevisionToken ?? Guid.Empty, draft, reason);
+        view = await Service.ReadAsync((await AuthState).User); Select(view.Cases.Single(c => c.Record.Id == id));
+        message = "Nueva revisión guardada en borrador. No equivale a aprobación ni a eficacia verificada.";
+    });
+    private Task Decide(string action) => Run(async () =>
+    {
+        if (selected == null || Dirty) { error = "Guarde los cambios antes de decidir."; return; }
+        await Service.DecideAsync((await AuthState).User, selected.Record.Id, selected.Record.RevisionToken, action, reason, password);
+        var id = selected.Record.Id; view = await Service.ReadAsync((await AuthState).User); Select(view.Cases.Single(c => c.Record.Id == id)); message = "Decisión registrada con autor y revisión exacta.";
+    });
+    private Task Prepare() => Run(async () => { var count = await Service.PrepareTemplatesAsync((await AuthState).User); view = await Service.ReadAsync((await AuthState).User); message = count + " borradores preparados; sin aprobaciones ni eficacia automática."; });
+    private Task Export(bool csv, Guid? id) => Run(async () =>
+    {
+        var result = await Service.ExportAsync((await AuthState).User, csv, id);
+        await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, result.ContentType);
+    });
+    private string Rating(AmfeSnapshot form, AmfeStage stage)
+    {
+        if (form.Risk == null) return "No aplica";
+        var method = view?.Methods.SingleOrDefault(m => m.Id == form.Risk.MethodRevisionId);
+        if (method == null) return "Pendiente de metodología";
+        try { var result = AmfeCalculator.Rate(method.Rules, form.Risk, stage, form.ResidualClinicalOverrideCleared);
+            return (result.Npr?.ToString() ?? "Sin NPR") + " · " + AmfeService.LevelName(result.Level) +
+                (result.ClinicalOverride || result.QuantitativeOverride ? " (override)" : "") + (result.EffectivenessMissing ? " · eficacia sin acreditar" : ""); }
+        catch (ArgumentException) { return "Valores no válidos (1-5)"; }
+    }
+    private void AddLink() { if (Guid.TryParse(linkId, out var id) && id != Guid.Empty && LinksList != null && !LinksList.Contains(new(linkType, id))) { LinksList.Add(new(linkType, id)); linkId = ""; } else error = "Indique un ID válido y no repetido."; }
+    private static void Toggle(AmfeRisk risk, AmfeClinicalTrigger trigger, bool enabled) => risk.ClinicalTriggers = enabled ? risk.ClinicalTriggers | trigger : risk.ClinicalTriggers & ~trigger;
+    private static string KindName(AmfeRecordKind type) => type switch { AmfeRecordKind.Risk => "Matriz AMFE", AmfeRecordKind.Opportunity => "Oportunidades", _ => "Metodología y escalas" };
+    private static string TriggerName(AmfeClinicalTrigger type) => type switch { AmfeClinicalTrigger.PatientIdentity => "Identidad del paciente", AmfeClinicalTrigger.CriticalDataIntegrity => "Integridad crítica de datos", _ => "Hallazgo de riesgo vital" };
+    private static string Pretty(string json) => JsonSerializer.Serialize(JsonSerializer.Deserialize<JsonElement>(json), new JsonSerializerOptions { WriteIndented = true });
+    private sealed record Field(string Label, Func<string> Get, Action<string> Set) { public string Value { get => Get(); set => Set(value); } }
+    private static Field[] RiskFields(AmfeRisk r) =>
+    [
+        new("Título", () => r.Title, v => r.Title = v), new("Fase / proceso", () => r.Phase, v => r.Phase = v),
+        new("Modo de fallo potencial", () => r.FailureMode, v => r.FailureMode = v), new("Causas", () => r.Causes, v => r.Causes = v),
+        new("Daño clínico potencial", () => r.ClinicalHarm, v => r.ClinicalHarm = v), new("Controles reales actuales (no los previstos)", () => r.CurrentControls, v => r.CurrentControls = v),
+        new("Fuente / disparador de revisión", () => r.InformationSource, v => r.InformationSource = v),
+        new("Incertidumbre de estimación / hipótesis", () => r.EstimationUncertainty, v => r.EstimationUncertainty = v),
+        new("Plan de mitigación / contención inmediata", () => r.MitigationPlan, v => r.MitigationPlan = v),
+        new("Recursos necesarios", () => r.Resources, v => r.Resources = v), new("Responsable", () => r.Responsible, v => r.Responsible = v),
+        new("Evidencia de eficacia real", () => r.EffectivenessEvidence, v => r.EffectivenessEvidence = v),
+        new("Comunicación de riesgo residual / referencia al circuito clínico (sin datos de pacientes)", () => r.ResidualCommunication, v => r.ResidualCommunication = v)
+    ];
+    private static Field[] OpportunityFields(AmfeOpportunity r) =>
+    [
+        new("Título", () => r.Title, v => r.Title = v), new("Ámbito", () => r.Scope, v => r.Scope = v),
+        new("Origen", () => r.Origin, v => r.Origin = v), new("Beneficio esperado", () => r.ExpectedBenefit, v => r.ExpectedBenefit = v),
+        new("Factibilidad", () => r.Feasibility, v => r.Feasibility = v), new("Recursos", () => r.Resources, v => r.Resources = v),
+        new("Riesgos nuevos y sus controles", () => r.NewRisksAndControls, v => r.NewRisksAndControls = v),
+        new("Responsable", () => r.Responsible, v => r.Responsible = v), new("Evidencia final del beneficio", () => r.BenefitEvidence, v => r.BenefitEvidence = v)
+    ];
+}

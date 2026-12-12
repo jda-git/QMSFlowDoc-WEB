@@ -1,0 +1,70 @@
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject DrillEvaluationService Evaluations
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<DrillEvaluationsContent> Logger
+<PageTitle>Ejecución y evaluación de simulacros - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity/drills">Volver a programación de simulacros</a><h2 class="mt-3">Ejecución y evaluación de simulacros</h2><div class="alert alert-info">@DrillEvaluationService.Scope</div><p>No introduzca datos de pacientes. RPO se obtiene de datos recuperables verificados, no de la duración de restauración ni solo de la fecha de creación de una copia.</p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3"><label>Desde<input class="form-control" type="date" @bind="from" disabled="@busy" /></label><label>Hasta<input class="form-control" type="date" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Consultar</button>@if(view?.Planning.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(null)">PDF evaluación e historia</button>}</div>
+    @if(view is{}v)
+    {
+        <p>Consulta @v.Planning.From.ToString("dd/MM/yyyy") a @v.Planning.To.ToString("dd/MM/yyyy"); captura ACTUAL @v.Planning.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Cohorte por vencimiento ORIGINAL; se muestran también anteriores/posteriores y retiradas. Sin porcentaje ni población institucional validados.</p>
+        @if(v.Evaluations.Count==0){<p>Registre primero el plan del simulacro.</p>}
+        @foreach(var c in v.Evaluations)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>@c.Plan.Code · @c.Plan.Plan.Name</strong> · @c.Plan.Cohort · @(c.Facts==null?"Sin hechos":DrillEvaluationService.StateLabel(DrillEvaluationService.Facts(c.Facts).State)) · @(c.ReviewCurrent?"Revisión documental actual":"Revisión pendiente/no actual")</summary>
+                <p>Original revisión/cierre: @c.Plan.OriginalReviewDue.ToString("dd/MM/yyyy"). Plan @(c.Plan.Withdrawn?"retirado":"declarado").</p><p>@DrillEvaluationService.Prospectivity(c)</p><ul>@foreach(var n in c.Notices){<li>@n</li>}</ul>
+                @if(c.Facts!=null){<pre style="white-space:pre-wrap">@DrillEvaluationService.DescribeFacts(DrillEvaluationService.Facts(c.Facts),DrillEvaluationService.Plan(c.Facts))</pre>}
+                @if(c.Review!=null){<pre style="white-space:pre-wrap">@DrillEvaluationService.DescribeReview(DrillEvaluationService.Review(c.Review))</pre><p>Firma REAL @c.Review.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC, @c.Review.RecordedByName. No confundir con fecha declarada.</p>}
+                @if(v.Planning.CanPrint){<button class="btn btn-outline-secondary btn-sm mb-2" disabled="@busy" @onclick="()=>Export(c.Plan.Id)">PDF expediente e historia</button>}
+                <details><summary>Historia inmutable de hechos, revisiones y retiradas</summary>@foreach(var e in c.History.Reverse()){<details class="border-top p-2"><summary>@e.Sequence · @DrillEvaluationService.Kind(e.Kind) · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</summary><p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason</p><pre style="white-space:pre-wrap">@DrillEvaluationService.DescribeEntry(e)</pre><pre style="white-space:pre-wrap">@DrillEvaluationService.SourcesText(e)</pre></details>}</details>
+            </details>
+        }
+        @if(v.Planning.CanRecord||v.CanReview)
+        {
+            <h3>Nueva declaración o revisión firmada</h3><fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Plan<select class="form-select" @bind="selected" @bind:after="Select"><option value="">Seleccione plan</option>@foreach(var c in v.Evaluations){<option value="@c.Plan.Id">@c.Plan.Code · @c.Plan.Plan.Name @(c.Plan.Withdrawn?"(retirado)":"")</option>}</select></label>
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="Reset">@if(v.Planning.CanRecord){<option value="@DrillEvaluationKind.FACTS_RECORDED">Registrar hechos / corrección (requiere nueva revisión)</option>}@if(v.CanReview){<option value="@DrillEvaluationKind.REVIEW_RECORDED">Revisar hechos actuales</option>}@if(v.Planning.CanWithdraw&&Card?.Review!=null){<option value="@DrillEvaluationKind.REVIEW_WITHDRAWN">Retirar revisión (admin; no borra hechos ni revive otra)</option>}</select></label>
+                @if(kind==DrillEvaluationKind.FACTS_RECORDED)
+                {
+                    <label class="d-block mb-3">Situación constatada<select class="form-select" @bind="facts.State" @bind:after="ChangeState">@foreach(var s in Enum.GetValues<DrillExecutionState>()){<option value="@s">@DrillEvaluationService.StateLabel(s)</option>}</select></label><DrillInstantEditor Label="Constatación/decisión de los hechos" Value="facts.ObservedAt" />
+                    @if(facts.State is DrillExecutionState.PERFORMED or DrillExecutionState.IN_PROGRESS)
+                    {
+                        <DrillInstantEditor Label="Inicio real de ejecución" Value="facts.ExecutionStart" />@if(facts.State==DrillExecutionState.PERFORMED){<DrillInstantEditor Label="Fin real de ejecución" Value="facts.ExecutionEnd" />}
+                        <label class="d-block mb-3"><input type="checkbox" @bind="facts.ObjectiveClocksConfirmed" /> He contrastado relojes, alcance y objetivos aplicables en la fecha del simulacro con el plan/evidencia fijados</label>
+                        <label class="d-block mb-2"><input type="checkbox" @bind="facts.RtoMeasured" @bind:after="ClearRtoIfMissing" /> Hay evidencia de medida RTO (si no, quedará «no medido»)</label>@if(facts.RtoMeasured){<DrillInstantEditor Label="Hito inicial del reloj RTO del plan" Value="facts.RtoStart" /><DrillInstantEditor Label="Recuperación del servicio verificada" Value="facts.RecoveryVerified" />}
+                        <label class="d-block mb-2"><input type="checkbox" @bind="facts.RpoMeasured" @bind:after="ClearRpoIfMissing" /> Hay evidencia de medida RPO</label>@if(facts.RpoMeasured){<DrillInstantEditor Label="Referencia temporal para pérdida de datos RPO" Value="facts.RpoReference" /><DrillInstantEditor Label="Último dato recuperable VERIFICADO (puede ser anterior al inicio)" Value="facts.LastRecoverableData" />}
+                    }
+                    <label class="d-block mb-3">Fuentes/hitos, cotejo histórico de objetivos y explicación de medidas ausentes<textarea class="form-control" maxlength="4000" @bind="facts.ClockAndEvidenceAssessment"></textarea></label><label class="d-block mb-3">Resultado por criterios, limitaciones o motivo de no ejecución/pendiente<textarea class="form-control" maxlength="5000" @bind="facts.OutcomeAndLimitations"></textarea></label><label class="d-block mb-3">Decisiones y comunicaciones reales (referencia/hora/destinatario, sin pacientes)<textarea class="form-control" maxlength="4000" @bind="facts.DecisionsAndCommunications"></textarea></label><label class="d-block mb-3">Responsable y acciones/seguimiento<textarea class="form-control" maxlength="4000" @bind="facts.ResponsibleAndActions"></textarea></label><label class="d-block mb-3">Cotejo del cambio de plan (obligatorio si cambió respecto a los hechos previos)<textarea class="form-control" maxlength="4000" @bind="facts.PlanChangeAssessment"></textarea></label>
+                }
+                else if(kind==DrillEvaluationKind.REVIEW_RECORDED)
+                {
+                    <p>La revisión se vincula solo a los hechos y plan actuales. Un cierre documental puede conservar un incumplimiento RTO/RPO: no lo transforma en éxito. No realizado sigue siendo no realizado aunque se revise/cierre su expediente.</p><label class="d-block mb-3">Decisión<select class="form-select" @bind="review.Decision">@foreach(var d in Enum.GetValues<DrillReviewDecision>()){<option value="@d">@DrillEvaluationService.Decision(d)</option>}</select></label><DrillInstantEditor Label="Fecha real declarada de revisión (firma del sistema se conserva aparte)" Value="review.DeclaredReviewAt" /><label class="d-block mb-3"><input type="checkbox" @bind="review.CriteriaAndCommunicationsReviewed" /> He cotejado criterios, decisiones, comunicaciones, hechos y evidencias</label><label class="d-block mb-3">Valoración de criterios y comunicaciones<textarea class="form-control" maxlength="5000" @bind="review.CriteriaAssessment"></textarea></label><label class="d-block mb-3">Impacto, brechas, acciones y seguimiento<textarea class="form-control" maxlength="5000" @bind="review.ImpactAndActions"></textarea></label><label class="d-block mb-3">Conciliación y conclusión documental (no éxito automático)<textarea class="form-control" maxlength="5000" @bind="review.ReconciliationAndConclusion"></textarea></label>
+                }
+                @if(kind==DrillEvaluationKind.FACTS_RECORDED){<label class="d-block mb-3">Evidencia actual/aprobada de los hechos<select class="form-select" @bind="facts.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Planning.Documents){<option value="@d.Id">@d.Label</option>}</select></label>}else{<label class="d-block mb-3">Evidencia actual/aprobada de revisión/retirada<select class="form-select" @bind="review.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in v.Planning.Documents){<option value="@d.Id">@d.Label</option>}</select></label>}
+                <label class="d-block mb-3">Motivo de entrada/corrección/retirada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña de su cuenta actual<input class="form-control" type="password" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label><button class="btn btn-primary" disabled="@(!selected.HasValue||from?.Date!=v.Planning.From||to?.Date!=v.Planning.To)" @onclick="Record">Firmar y conservar (no activa I-11)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private DrillEvaluationView? view;private DateTime? from,to;private Guid? selected;private DrillEvaluationKind kind;private DrillExecutionForm facts=new();private DrillReviewForm review=new();private string password="",reason="";private bool busy;private string? error,message;
+    private DrillEvaluationCard? Card=>view?.Evaluations.SingleOrDefault(c=>c.Plan.Id==selected);
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Evaluations.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.Planning.From;to=view.Planning.To;selected=null;Select();}
+    private void Select(){kind=view?.Planning.CanRecord==true?DrillEvaluationKind.FACTS_RECORDED:DrillEvaluationKind.REVIEW_RECORDED;Reset();}
+    private void Reset(){password="";reason="";facts=Card?.Facts is{}e?JsonSerializer.Deserialize<DrillExecutionForm>(e.FormJson)!:new();facts.PlanChangeAssessment="";review=new();}
+    private void ChangeState(){if(facts.State is not(DrillExecutionState.PERFORMED or DrillExecutionState.IN_PROGRESS)){facts.ExecutionStart=new();facts.ExecutionEnd=new();facts.RtoMeasured=false;facts.RpoMeasured=false;ClearRtoIfMissing();ClearRpoIfMissing();}else if(facts.State==DrillExecutionState.IN_PROGRESS)facts.ExecutionEnd=new();}
+    private void ClearRtoIfMissing(){if(!facts.RtoMeasured){facts.RtoStart=new();facts.RecoveryVerified=new();facts.RtoMinutes=null;}}
+    private void ClearRpoIfMissing(){if(!facts.RpoMeasured){facts.RpoReference=new();facts.LastRecoverableData=new();facts.RpoMinutes=null;}}
+    private Task Record()=>Work(async()=>{if(view==null||!selected.HasValue)return;try{await Evaluations.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Planning.From,view.Planning.To,selected.Value,Card?.Token??Guid.Empty,DrillEvaluationService.Fingerprint(view),kind,facts,review,password,reason);}finally{password="";}await Load();message="Entrada firmada conservada. No se ha activado un indicador ni acreditado éxito global.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null)return;var pdf=await Evaluations.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Planning.From,view.Planning.To,id,DrillEvaluationService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="La fuente cambió; actualice y coteje antes de firmar/exportar.";}catch(UnauthorizedAccessException){error="Sin permisos vigentes o cuenta bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Drill evaluation {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

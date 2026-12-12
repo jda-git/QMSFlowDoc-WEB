@@ -56,6 +56,8 @@ public class DocumentVersion
     public Guid? CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? EffectiveFrom { get; set; }
+    // Local inclusive end date of an urgent temporary authorisation; null after formal regularisation.
+    public DateTime? UrgentValidUntil { get; set; }
     public string? CloudFileId { get; set; }
     public string? CloudEtag { get; set; }
     public string? Sha256 { get; set; }
@@ -63,6 +65,8 @@ public class DocumentVersion
     public string? FileName { get; set; }
     public string? LocalFilePath { get; set; }
     public bool IsCurrent { get; set; } = false;
+    // A prepared successor is not an operational/current version.
+    public bool IsCandidate { get; set; }
 
     // V2: Optimistic concurrency
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();

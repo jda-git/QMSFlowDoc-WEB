@@ -1,0 +1,142 @@
+@using System.Security.Claims
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@inject IqcSessionService Sessions
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<IqcSessionsContent> Logger
+
+<PageTitle>Jornadas IQC por citómetro - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/iqc">Volver a Control IQC</a>
+    <h2 class="mt-3">Jornadas IQC programadas por citómetro</h2>
+    <div class="alert alert-warning">Una jornada por citómetro y día. Registro local provisional para I-04: no garantiza que estén programadas todas las jornadas, no sustituye los controles originales ni habilita el uso del equipo. No introducir datos de pacientes. La configuración institucional sigue pendiente. Las rectificaciones conservan originales e historial y exigen nueva revisión; no se borran datos. Revise cuidadosamente antes de guardar.</div>
+    @if (message is not null) { <div role="status" class="alert @(failed ? "alert-danger" : "alert-info")">@message</div> }
+    <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+        <label>Año<input type="number" min="2000" max="2100" class="form-control" @bind="year" disabled="@busy" /></label>
+        <label>Mes<input type="number" min="1" max="12" class="form-control" @bind="month" disabled="@busy" /></label>
+        <button class="btn btn-outline-primary" @onclick="Reload" disabled="@busy">Consultar mes</button>
+        @if (view?.CanPrint == true) { <button class="btn btn-outline-primary" @onclick="() => Export(null)" disabled="@busy">PDF del mes consultado</button> }
+    </div>
+    @if (view is not null)
+    {
+        <p><strong>Mes consultado: @view.Month.ToString("00")/@view.Year</strong>. Corte @view.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · Zona de las jornadas: @IqcSessionService.TimeZoneId.</p>
+        <div class="card mb-3"><div class="card-body">
+            <h5>Resumen local provisional (no aprobación institucional de I-04)</h5>
+            <p class="mb-1">Programadas: @view.Sessions.Count · Exigibles al corte: @view.Due · Futuras: @view.Future · Canceladas revisadas excluidas: @view.Excluded</p>
+            <p class="mb-0">Conformes revisadas: @view.Conforming / Denominador: @view.Denominator = @(view.Percentage.HasValue ? view.Percentage.Value.ToString("0.00") + " %" : "No calculable") · Pendientes de revisión: @view.PendingReview</p>
+        </div></div>
+        @if (view.CanCreate)
+        {
+            <details class="card mb-3"><summary class="card-header">Programar una jornada (no crea controles ni una habilitación asistencial)</summary><div class="card-body">
+                <div class="row g-3"><div class="col-md-6"><label class="form-label">Citómetro del inventario</label><select class="form-select" @bind="equipment"><option value="">Seleccione citómetro</option>@foreach (var e in view.Equipment) { <option value="@e.Id">@e.Label</option> }</select></div>
+                <div class="col-md-6"><label class="form-label">Inicio previsto / QC requerido antes de (hora local)</label><input type="datetime-local" class="form-control" @bind="requiredAt" /></div>
+                <div class="col-md-6"><label class="form-label">Código y edición del PNT/programa completo de QC</label><input class="form-control" maxlength="500" @bind="procedure" /></div>
+                <div class="col-md-6"><label class="form-label">Referencia a la evidencia de programación</label><input class="form-control" maxlength="1000" @bind="planningEvidence" /></div>
+                <div class="col-12"><label class="form-label">Controles requeridos para esa jornada: uno por línea (no solo QC instrumental si el programa exige controles analíticos)</label><textarea class="form-control" rows="3" maxlength="6030" @bind="requirements"></textarea></div>
+                <div class="col-12"><label class="form-label">Notas de programación / justificación de alta retrospectiva, si procede</label><textarea class="form-control" maxlength="2000" @bind="planningNotes"></textarea></div></div>
+                <p class="small text-muted mt-2">No se crean automáticamente jornadas ni se presupone un calendario de actividad. Un alta retrospectiva queda señalada y exige contrastar la planificación primaria.</p>
+                <button class="btn btn-primary" @onclick="Plan" disabled="@busy">Guardar programación original</button>
+            </div></details>
+        }
+        <div class="table-responsive mb-3" style="max-height: 28rem; overflow:auto"><table class="table table-bordered align-middle">
+            <thead class="table-light sticky-top"><tr><th>Jornada</th><th>Citómetro</th><th>Programación</th><th>Evaluación de evidencias</th><th>Revisión</th><th>Detalle</th></tr></thead>
+            <tbody>@foreach (var c in view.Sessions) { <tr><td>@c.Plan.ScheduledDate.ToString("dd/MM/yyyy")</td><td>@c.Plan.EquipmentLabel</td><td>QC antes de @c.Plan.QcRequiredBeforeLocal.ToString("HH:mm")<br />@(c.RetrospectivePlan ? "Alta retrospectiva" : "Alta previa a necesidad QC")</td><td>@(c.Assessment.Cancelled ? "Cancelación declarada" : IqcSessionService.Outcome(c.Assessment.Outcome))<br /><span class="small">@c.Assessment.Explanation</span></td><td>@(c.Reviewed ? "Registrada (no firma digital)" : "Pendiente; no cuenta como conforme")</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => Select(c)" disabled="@busy">Ver jornada</button></td></tr> }</tbody>
+        </table></div>
+        @if (selected is not null)
+        {
+            var s = selected.Plan;
+            <section class="card mb-3"><div class="card-body">
+                <h4>@s.EquipmentLabel · @s.ScheduledDate.ToString("dd/MM/yyyy")</h4>
+                <p class="small text-muted">ID: @s.Id · Programó @s.CreatedByName el @s.CreatedAtUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Los datos siguientes son la programación original, no referencias verificadas automáticamente.</p>
+                <dl><dt>Procedimiento / edición</dt><dd>@s.ProcedureReference</dd><dt>Evidencia de programación</dt><dd>@s.PlanningEvidence</dd><dt>Notas</dt><dd style="white-space:pre-wrap">@s.PlanningNotes</dd><dt>Controles requeridos</dt><dd><ul>@foreach (var c in IqcSessionService.Controls(s)) { <li>@c.Name</li> }</ul></dd></dl>
+                @if (view.CanPrint) { <button class="btn btn-outline-primary mb-3" @onclick="() => Export(s.Id)" disabled="@busy">PDF de esta jornada</button> }
+                <p>Representación vigente. La identidad de equipo, día e inicio previsto originales se conserva; las referencias y el programa pueden tener enmiendas. La columna de registro indica el alta de esta representación del hecho.</p>
+                @if(view.CanAmend)
+                {
+                    <div class="d-flex flex-wrap gap-2 mb-3"><button class="btn btn-outline-warning" disabled="@busy" @onclick="()=>BeginAmend(IqcRevisionKind.AMEND_PROGRAM,null)">Rectificar referencias/programa</button>@if(selected.Reviewed){<button class="btn btn-outline-warning" disabled="@busy" @onclick="()=>BeginAmend(IqcRevisionKind.REOPEN,null)">Reabrir revisión con evidencia</button>}</div>
+                }
+                <div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>Hecho / control</th><th>Fecha/hora local y validez</th><th>Resultado</th><th>Evidencia y gestión</th><th>Registro / última rectificación</th><th>Acciones</th></tr></thead><tbody>
+                    @foreach (var f in s.Facts.OrderBy(f => f.OccurredAtLocal).ThenBy(f => f.RecordedAtUtc)) { <tr><td>@Kind(f.Kind)<br />@IqcSessionService.Controls(s).FirstOrDefault(c => c.Id == f.ControlId)?.Name</td><td>@f.OccurredAtLocal.ToString("dd/MM/yyyy HH:mm:ss")<br />@(f.EndAtLocal is null ? "" : "Fin uso: " + f.EndAtLocal.Value.ToString("dd/MM HH:mm:ss"))<br />@(f.ValidUntilLocal is null ? "" : "QC válido hasta: " + f.ValidUntilLocal.Value.ToString("dd/MM HH:mm:ss"))</td><td>@(f.Outcome == null ? "No procede" : IqcSessionService.Outcome(f.Outcome.Value))</td><td style="white-space:pre-wrap">@f.EvidenceReference<br />@f.Notes</td><td>@f.RecordedByName<br />@f.RecordedAtUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</td><td>@if(view.CanAmend&&f.Kind!=IqcSessionFactKind.REVIEW){<button class="btn btn-sm btn-outline-warning" disabled="@busy" @onclick="()=>BeginAmend(IqcRevisionKind.AMEND_FACT,f)">Rectificar</button>@if(view.CanWithdraw){<button class="btn btn-sm btn-outline-danger mt-1" disabled="@busy" @onclick="()=>BeginAmend(IqcRevisionKind.WITHDRAW_FACT,f)">Retirada lógica por error</button>}}</td></tr> }
+                </tbody></table></div>
+                @if(amendKind.HasValue&&view.CanAmend){<IqcAmendmentForm Session="selected" Kind="amendKind.Value" Target="amendTarget" Saved="AfterAmend" Cancelled="CloseAmend" />}
+                @if(selected.History?.Count>0&&selected.OriginalPlan!=null)
+                {
+                    var original=selected.OriginalPlan;
+                    var historyRoot=IqcSessionRevisionHistory.Original(original);historyRoot.Revisions=selected.History.ToList();
+                    <details class="card my-3"><summary class="card-header">Originales e historial completo (incluidas retiradas y revisiones previas)</summary><div class="card-body">
+                        <h5>Referencias/programa originales</h5><div class="text-break" style="white-space:pre-wrap">@IqcSessionRevisionHistory.DescribeProgram(original)</div>
+                        @foreach(var f in original.Facts.OrderBy(f=>f.OccurredAtLocal)){<details class="my-2"><summary>Hecho ORIGINAL: @Kind(f.Kind) · @f.OccurredAtLocal.ToString("dd/MM/yyyy HH:mm:ss")</summary><div class="text-break small" style="white-space:pre-wrap">@IqcSessionRevisionHistory.DescribeFact(original,f)</div></details>}
+                        @foreach(var r in selected.History){<details class="card my-2"><summary class="card-header">Entrada @r.Sequence · @IqcSessionRevisionHistory.Label(r.Kind) · @r.RecordedByName</summary><div class="card-body small text-break" style="white-space:pre-wrap">@IqcSessionRevisionHistory.DescribeChange(historyRoot,r)</div></details>}
+                    </div></details>
+                }
+                @if (!selected.Reviewed && view.CanCreate && !amendKind.HasValue)
+                {
+                    <h5>Añadir evidencia sin sustituir los hechos originales</h5>
+                    <div class="row g-3"><div class="col-md-6"><label class="form-label">Tipo de hecho</label><select class="form-select" @bind="kind"><option value="@IqcSessionFactKind.CONTROL">Intento de QC (conservar fallos y recuperaciones)</option><option value="@IqcSessionFactKind.USE_INTERVAL">Intervalo de uso asistencial concluido</option><option value="@IqcSessionFactKind.CANCELLATION">Cancelación justificada anterior a necesidad QC</option></select></div>
+                    <div class="col-md-6"><label class="form-label">Fecha/hora local del QC, inicio del uso o cancelación</label><input type="datetime-local" class="form-control" @bind="occurred" /></div>
+                    @if (kind == IqcSessionFactKind.CONTROL)
+                    {
+                        <div class="col-md-6"><label class="form-label">Control requerido</label><select class="form-select" @bind="control"><option value="">Seleccione control</option>@foreach (var c in IqcSessionService.Controls(s)) { <option value="@c.Id">@c.Name</option> }</select></div>
+                        <div class="col-md-6"><label class="form-label">Resultado documentado</label><select class="form-select" @bind="outcome"><option value="@IqcSessionOutcome.NOT_EVALUABLE">No evaluable</option><option value="@IqcSessionOutcome.FAILED">No conforme</option><option value="@IqcSessionOutcome.CONFORMING">Conforme</option></select></div>
+                        @if (outcome == IqcSessionOutcome.CONFORMING) { <div class="col-md-6"><label class="form-label">QC válido hasta, según procedimiento/evidencia</label><input type="datetime-local" class="form-control" @bind="validUntil" /></div> }
+                    }
+                    @if (kind == IqcSessionFactKind.USE_INTERVAL) { <div class="col-md-6"><label class="form-label">Fin del intervalo de uso (hora local)</label><input type="datetime-local" class="form-control" @bind="end" /></div> }
+                    <div class="col-12"><label class="form-label">Código/referencia a evidencia primaria (sin datos de pacientes)</label><input class="form-control" maxlength="1000" @bind="evidence" /></div>
+                    <div class="col-12"><label class="form-label">Gestión del fallo/recuperación, justificación o notas</label><textarea class="form-control" maxlength="3000" @bind="notes"></textarea></div></div>
+                    <p class="small text-muted mt-2">Registre intentos del mismo control en orden cronológico. Declare TODOS los intervalos asistenciales; separe interrupciones/renovaciones QC. Una recuperación no sanea uso previo sin QC válido. El estado del inventario no se modifica.</p>
+                    <button class="btn btn-primary" @onclick="Append" disabled="@busy">Guardar hecho original</button>
+                }
+                @if (!selected.Reviewed && view.CanApprove && !amendKind.HasValue)
+                {
+                    <hr /><h5>Revisión autenticada de la jornada</h5>
+                    <p>No altera controles ni fuerza un resultado conforme. Jornada sin QC/uso: no evaluable y retenida en denominador. Solo revisar tras terminar el día local, salvo cancelación previa justificada. No es firma digital ni autorización clínica.</p>
+                    <label class="d-block"><input type="checkbox" @bind="complete" /> He contrastado el programa completo, todos los controles e intervalos de uso de la jornada y la gestión de fallos e impacto con la evidencia primaria.</label>
+                    <label class="form-label mt-2">Referencia a la revisión/evidencia completa</label><input class="form-control" maxlength="1000" @bind="reviewEvidence" />
+                    <label class="form-label mt-2">Conclusión, faltantes, gestión de fallos e impacto</label><textarea class="form-control" maxlength="3000" @bind="reviewNotes"></textarea>
+                    <label class="form-label mt-2">Contraseña del usuario actual</label><input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" />
+                    <button class="btn btn-outline-success mt-2" @onclick="Review" disabled="@(busy || !complete)">Confirmar revisión y conservar la evaluación</button>
+                }
+            </div></section>
+        }
+        <details class="card mb-3"><summary class="card-header">Cómo se calcula y qué falta validar</summary><div class="card-body"><p>@IqcSessionService.Calculation</p><p>@IqcSessionService.Scope</p></div></details>
+    }
+</div>
+
+@code {
+    private IqcSessionMonth? view; private IqcSessionCard? selected;
+    private int year, month; private bool busy, failed, complete; private string? message;
+    private Guid? equipment, control;
+    private IqcRevisionKind? amendKind;private IqcSessionFact? amendTarget;
+    private DateTime requiredAt, occurred, validUntil, end;
+    private IqcSessionFactKind kind; private IqcSessionOutcome outcome = IqcSessionOutcome.NOT_EVALUABLE;
+    private string procedure = "", requirements = "", planningEvidence = "", planningNotes = "", evidence = "", notes = "", reviewEvidence = "", reviewNotes = "", password = "";
+    protected override async Task OnInitializedAsync()
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(IqcSessionService.TimeZoneId)); year = local.Year; month = local.Month; requiredAt = local.Date.AddHours(8); await Reload();
+    }
+    private async Task<ClaimsPrincipal> Principal() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task Refresh()
+    {
+        var id = selected?.Plan.Id; view = await Sessions.ReadAsync(await Principal(), year, month); selected = view.Sessions.FirstOrDefault(c => c.Plan.Id == id); complete = false; password = "";CloseAmend();
+    }
+    private Task Reload() => Work(Refresh);
+    private void Select(IqcSessionCard c) { CloseAmend();selected = c; occurred = c.Plan.ScheduledDate.AddHours(7); validUntil = c.Plan.ScheduledDate.AddHours(18); end = c.Plan.ScheduledDate.AddHours(15); control = null; complete = false; password = ""; evidence = notes = reviewEvidence = reviewNotes = ""; outcome = IqcSessionOutcome.NOT_EVALUABLE; }
+    private void BeginAmend(IqcRevisionKind k,IqcSessionFact? target){password="";complete=false;amendKind=k;amendTarget=target;}
+    private void CloseAmend(){amendKind=null;amendTarget=null;}
+    private Task AfterAmend()=>Work(async()=>{await Refresh();message="Enmienda conservada con antes/después. La jornada queda pendiente de nueva revisión; los originales siguen visibles.";});
+    private Task Plan() => Work(async () => { if (!await JS.InvokeAsync<bool>("confirm", "¿Conservar esta programación original? No podrá editarla ni borrarla en este circuito provisional.")) return; var id = await Sessions.PlanAsync(await Principal(), new(equipment ?? Guid.Empty, requiredAt, procedure, requirements.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), planningEvidence, planningNotes)); year = requiredAt.Year; month = requiredAt.Month; await Refresh(); Select(view!.Sessions.Single(c => c.Plan.Id == id)); message = "Programación guardada; todavía no hay QC ni autorización de uso."; });
+    private Task Append() => Work(async () => { if (selected is null || !await JS.InvokeAsync<bool>("confirm", "¿Conservar este hecho original y su evidencia? Revise fecha, resultado y referencia: no se sobrescribirá después.")) return; await Sessions.AppendAsync(await Principal(), selected.Plan.Id, selected.Plan.RevisionToken, new(kind, occurred, kind == IqcSessionFactKind.CONTROL ? control : null, kind == IqcSessionFactKind.CONTROL ? outcome : null, kind == IqcSessionFactKind.CONTROL && outcome == IqcSessionOutcome.CONFORMING ? validUntil : null, kind == IqcSessionFactKind.USE_INTERVAL ? end : null, evidence, notes)); await Refresh(); evidence = notes = ""; message = "Hecho guardado. Los fallos anteriores se conservan."; });
+    private Task Review() => Work(async () => { try { if (selected is null) return; await Sessions.ReviewAsync(await Principal(), selected.Plan.Id, selected.Plan.RevisionToken, complete, reviewEvidence, reviewNotes, password); await Refresh(); message = "Revisión registrada. No es firma digital ni autorización clínica."; } finally { password = ""; } });
+    private Task Export(Guid? id) => Work(async () => { if (view is null) return; var pdf = await Sessions.ExportAsync(await Principal(), view.Year, view.Month, id); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf.Bytes), pdf.FileName, "application/pdf"); message = "PDF de consulta generado y exportación auditada."; });
+    private async Task Work(Func<Task> action)
+    {
+        if (busy) return; busy = true; failed = false; message = null;
+        try { await action(); }
+        catch (DocumentWorkflowException ex) { failed = true; message = ex.Message; }
+        catch (Exception ex) { failed = true; var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "IQC session operation error {IncidentId}", incident); message = $"No se pudo completar la operación. Compruebe sus permisos o indique la incidencia {incident} al administrador."; }
+        finally { busy = false; }
+    }
+    private static string Kind(IqcSessionFactKind k) => k switch { IqcSessionFactKind.CONTROL => "Intento QC", IqcSessionFactKind.USE_INTERVAL => "Intervalo de uso declarado", IqcSessionFactKind.CANCELLATION => "Cancelación justificada", _ => "Revisión autenticada" };
+}

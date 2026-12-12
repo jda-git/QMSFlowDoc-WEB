@@ -31,6 +31,10 @@ public class RecoverySetServiceTests
 
             var manifestPath = Path.Combine(recoverySet, RecoverySetService.ManifestFileName);
             var manifest = JsonSerializer.Deserialize<RecoverySetManifest>(await File.ReadAllTextAsync(manifestPath))!;
+            manifest.IntegrityAlgorithm = "SHA-256";
+            await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest));
+            Assert.False((await RecoverySetService.VerifyAsync(recoverySet, integrityKey)).IsValid);
+            manifest.IntegrityAlgorithm = "HMAC-SHA-256";
             manifest.DatabaseSha256 = new string('0', 64);
             await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest));
 
@@ -42,6 +46,31 @@ public class RecoverySetServiceTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task RecoverySet_DoesNotPublishWhenEncryptionFails()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var database = Path.Combine(root, "source", "qms.db");
+            var documents = Path.Combine(root, "documents");
+            var backups = Path.Combine(root, "backups");
+            Directory.CreateDirectory(documents);
+            await CreateDatabaseAsync(database, "sample");
+
+            await Assert.ThrowsAsync<IOException>(() => RecoverySetService.CreateAsync(
+                $"Data Source={database}", documents, backups, new byte[32],
+                protectBeforePublish: staging =>
+                {
+                    Assert.StartsWith(".in-progress-", Path.GetFileName(staging));
+                    Assert.True(File.Exists(Path.Combine(staging, RecoverySetService.ManifestFileName)));
+                    throw new IOException("Fallo de cifrado simulado");
+                }));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(backups));
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]

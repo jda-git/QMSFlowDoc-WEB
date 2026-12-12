@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework Condition="'$(QmsServerRelease)' != 'true'">net9.0</TargetFramework>
+    <TargetFramework Condition="'$(QmsServerRelease)' == 'true'">net10.0</TargetFramework>
+    <QmsEfVersion Condition="'$(QmsServerRelease)' != 'true'">9.0.0</QmsEfVersion>
+    <QmsEfVersion Condition="'$(QmsServerRelease)' == 'true'">$(QmsRuntimeVersion)</QmsEfVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -12,14 +15,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="9.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0">
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(QmsEfVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="$(QmsEfVersion)" Condition="'$(QmsServerRelease)' != 'true'">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.0">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(QmsEfVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(QmsEfVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="$(QmsEfVersion)" Condition="'$(QmsServerRelease)' != 'true'">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

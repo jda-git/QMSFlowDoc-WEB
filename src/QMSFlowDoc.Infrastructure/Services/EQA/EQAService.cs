@@ -48,8 +48,6 @@ public class EQAService : IEQAService
         program.IsDeleted = false;
         
         _context.EQAPrograms.Add(program);
-        await _context.SaveChangesAsync();
-
         await LogAuditAsync("CREATE", "EQAProgram", program.Id, $"Programa EQA '{program.Name}' ({program.InternalCode}) creado", userId, userName);
         await _context.SaveChangesAsync();
 
@@ -136,8 +134,6 @@ public class EQAService : IEQAService
         enrollment.IsDeleted = false;
 
         _context.EQAEnrollments.Add(enrollment);
-        await _context.SaveChangesAsync();
-
         await LogAuditAsync("CREATE", "EQAEnrollment", enrollment.Id, $"Inscripción EQA para el año {enrollment.Year}", userId, userName);
         await _context.SaveChangesAsync();
 
@@ -250,8 +246,6 @@ public class EQAService : IEQAService
         }
 
         _context.EQARounds.Add(round);
-        await _context.SaveChangesAsync();
-
         await LogAuditAsync("CREATE", "EQARound", round.Id, $"Ronda EQA '{round.ExternalCode}' creada", userId, userName);
         await _context.SaveChangesAsync();
 
@@ -439,7 +433,7 @@ public class EQAService : IEQAService
 
     // ── Audit Logging Helper ──────────────────────────────────────────
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
     {
         var audit = new AuditLog
         {
@@ -455,5 +449,6 @@ public class EQAService : IEQAService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask; // Queue only; the caller commits data and audit together.
     }
 }

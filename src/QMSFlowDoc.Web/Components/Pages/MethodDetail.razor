@@ -12,6 +12,10 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IPermissionService PermissionService
 @inject NavigationManager Navigation
+@using QMSFlowDoc.Web.Services
+@inject MethodPdfExportService MethodReports
+@inject IJSRuntime JS
+@inject ILogger<MethodDetail> Logger
 
 <PageTitle>Ficha de método - QMSFlowDoc</PageTitle>
 
@@ -39,6 +43,7 @@
             <div class="text-end small text-muted">Versión vigente: <strong>@(method.CurrentVersion ?? "—")</strong><br />Fecha efectiva: @(method.EffectiveDate?.ToLocalTime().ToString("dd/MM/yyyy") ?? "—")</div>
         </div>
 
+        @if (canPrint) { <button class="btn btn-outline-primary mb-3" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.DOSSIER, MethodId))">Expediente PDF</button> }
         <div class="card mb-4">
             <div class="card-header fw-semibold">Datos del método y alcance clínico</div>
             <div class="card-body">
@@ -90,6 +95,7 @@
                                     <td class="small">@item.EvaluationScope</td>
                                     <td>@if (ValidationReport(item) is not null) { <a href="/documents/view/@ValidationReport(item)!.Id" target="_blank">@DocumentLabel(ValidationReport(item)!)</a> } else { <span class="text-warning small">No vinculado</span> }</td>
                                     <td class="text-nowrap">
+                                        @if (canPrint) { <button class="btn btn-sm btn-outline-dark me-1" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.VERSION, MethodId, item.Id))">Estudio PDF</button> }
                                         @if (canEdit && item.Status is "DRAFT" or "UNDER_EVALUATION") { <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => BeginVersionEdit(item)">Completar estudio</button><button class="btn btn-sm btn-outline-warning" @onclick="() => PrepareForApproval(item.Id)">Preparar aprobación</button> }
                                         @if (canApprove && item.Status == "READY_FOR_APPROVAL" && !IsOwnVersion(item)) { <button class="btn btn-sm btn-outline-success" @onclick="() => ApproveVersion(item.Id)">Aprobar</button> }
                                     </td>
@@ -143,16 +149,52 @@
         </div>
 
         <div class="card mb-4">
+            <div class="card-header fw-semibold">Parámetros de verificación/validación registrados</div>
+            <div class="card-body">
+                @if (validations.Count == 0) { <span class="text-muted">No hay parámetros registrados.</span> }
+                else
+                {
+                    <div class="table-responsive"><table class="table"><thead><tr><th>Versión</th><th>Parámetro</th><th>Resultado</th><th>Conclusión guardada</th><th>Informe</th></tr></thead><tbody>
+                        @foreach (var check in validations)
+                        {
+                            <tr><td>@versions.FirstOrDefault(v => v.Id == check.MethodVersionId)?.Version</td><td>@check.Parameter</td><td>@check.Result</td><td>@check.Conclusion</td><td>@if (canPrint) { <button class="btn btn-sm btn-outline-dark" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.VALIDATION, MethodId, check.MethodVersionId, check.Id))">Parámetro PDF</button> }</td></tr>
+                        }
+                    </tbody></table></div>
+                }
+            </div>
+        </div>
+        <div class="card mb-4">
             <div class="card-header fw-semibold">Incertidumbre de medida</div>
             <div class="card-body">
                 @if (!uncertainties.Any()) { <span class="text-muted">No hay incertidumbres registradas.</span> }
-                else { <div class="table-responsive"><table class="table"><thead><tr><th>Magnitud</th><th>U</th><th>Rango</th><th>Evidencia</th><th>Revisión</th></tr></thead><tbody>@foreach (var uncertainty in uncertainties) { <tr><td>@uncertainty.AnalyteName<br /><span class="small text-muted">@uncertainty.Unit</span></td><td>@uncertainty.Value</td><td>@uncertainty.MeasurementRange</td><td>@if (EvidenceDocument(uncertainty.EvidenceDocumentId) is not null) { <a href="/documents/view/@EvidenceDocument(uncertainty.EvidenceDocumentId)!.Id" target="_blank">@DocumentLabel(EvidenceDocument(uncertainty.EvidenceDocumentId)!)</a> }</td><td>@(uncertainty.ReviewDueDate?.ToString("dd/MM/yyyy") ?? "—")</td></tr> }</tbody></table></div> }
+                else { <div class="table-responsive"><table class="table"><thead><tr><th>Magnitud</th><th>U</th><th>Rango</th><th>Evidencia</th><th>Revisión</th><th>Informe</th></tr></thead><tbody>@foreach (var uncertainty in uncertainties) { <tr><td>@uncertainty.AnalyteName<br /><span class="small text-muted">@uncertainty.Unit</span></td><td>@uncertainty.Value</td><td>@uncertainty.MeasurementRange</td><td>@if (EvidenceDocument(uncertainty.EvidenceDocumentId) is not null) { <a href="/documents/view/@EvidenceDocument(uncertainty.EvidenceDocumentId)!.Id" target="_blank">@DocumentLabel(EvidenceDocument(uncertainty.EvidenceDocumentId)!)</a> }</td><td>@(uncertainty.ReviewDueDate?.ToString("dd/MM/yyyy") ?? "—")</td><td>@if (canPrint) { <button class="btn btn-sm btn-outline-dark" disabled="@pdfBusy" @onclick="() => DownloadMethodPdf(new(MethodPdfKind.UNCERTAINTY, MethodId, RecordId: uncertainty.Id))">Incertidumbre PDF</button> }</td></tr> }</tbody></table></div> }
             </div>
         </div>
     }
 </div>
 
 @code {
+    private bool canPrint, pdfBusy;
+    private async Task DownloadMethodPdf(MethodPdfRequest request)
+    {
+        if (pdfBusy) return;
+        pdfBusy = true;
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var result = await MethodReports.ExportAsync(state.User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            Set("PDF de consulta generado, sin cambiar datos, estudios o aprobaciones.", "alert-info");
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { Set(ex.Message, "alert-warning"); }
+        catch (UnauthorizedAccessException) { Set("No dispone de lectura e impresión vigentes o la cuenta no está disponible.", "alert-danger"); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Incidencia {Incident} al exportar Métodos PDF", incident);
+            Set($"No se ha podido generar o descargar el PDF. Incidencia: {incident}.", "alert-danger");
+        }
+        finally { pdfBusy = false; }
+    }
     [Parameter] public Guid MethodId { get; set; }
 
     private Method? method;
@@ -194,6 +236,7 @@
         var isAdmin = currentUser.IsInRole("Administrador");
         var isTechnician = currentUser.IsInRole("Técnico");
         canRead = permissions.CanRead;
+        canPrint = permissions.CanPrint;
         canEdit = permissions.CanEdit && (isAdmin || !isTechnician);
         canApprove = permissions.CanApprove && (isAdmin || !isTechnician);
         await Load();

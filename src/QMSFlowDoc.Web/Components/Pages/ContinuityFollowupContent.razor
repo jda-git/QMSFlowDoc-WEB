@@ -1,0 +1,76 @@
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject ContinuityFollowupService Followup
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<ContinuityFollowupContent> Logger
+<PageTitle>Seguimiento conjunto de continuidad - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/continuity">Volver a Continuidad</a><h2 class="mt-3">Seguimiento conjunto: activaciones y simulacros</h2><div class="alert alert-info">@ContinuityFollowupService.Scope</div><p>No incluya pacientes ni referencias clínicas. La comparación de fuente se limita a metadatos y conteos operativos, no certifica la integridad clínica del expediente.</p>
+    <a class="btn btn-outline-primary mb-3" href="/continuity/recovery">Recuperación, medidas y revisión de activaciones reales</a><p>Este listado conserva bases y resúmenes; consulte el expediente de recuperación para sus evaluaciones actuales.</p>
+    <a class="btn btn-outline-primary mb-3" href="/continuity/reconciliation">Conciliación conjunta: casos, fuentes y brechas</a><p>Registro local revisable, sin aprobación institucional ni porcentaje I-11 automático.</p>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3"><label>Desde<input type="date" class="form-control" @bind="from" disabled="@busy" /></label><label>Hasta<input type="date" class="form-control" @bind="to" disabled="@busy" /></label><button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Consultar</button>@if(view?.Drills.Planning.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(null)">PDF seguimiento conjunto</button>}</div>
+    @if(view is{}v)
+    {
+        var p=v.Drills.Planning;
+        <p>Consulta @p.From.ToString("dd/MM/yyyy") a @p.To.ToString("dd/MM/yyyy"); captura ACTUAL @p.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Se conservan todos los grupos, también retirados/cancelados y sin original. No es un denominador completo ni reconstrucción histórica.</p>
+        <h3>Activaciones reales</h3>
+        <p>@v.Activations.Count declaraciones nativas; @v.Activations.Count(c=>!c.OriginalReviewDue.HasValue) sin original documentado; @v.Activations.Count(c=>c.OriginalReviewDue>=p.From&&c.OriginalReviewDue<=p.To) con original en periodo. No sumar como I-11 ni excluir canceladas/retiradas automáticamente.</p>
+        @foreach(var c in v.Activations)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>ACTIVACIÓN · @c.Incident.Number</strong> · @c.Cohort · @ContinuityFollowupService.Status(c.Incident.Status)</summary><pre style="white-space:pre-wrap">@ContinuityFollowupService.DescribeSource(c.Incident)</pre>@if(c.Id.HasValue){<p>@ContinuityFollowupService.OriginalTrace(c)</p>}<p>Coincidencia de metadatos/conteos con base fijada: @(c.SourceMatches?"Sí":"No / sin base"). Evidencia actual según metadata: @(c.EvidenceCurrent?"Sí; no revalida bytes en consulta":"No / pendiente").</p><ul>@foreach(var n in c.Notices){<li>@n</li>}</ul>
+                @if(c.Basis!=null){<pre style="white-space:pre-wrap">@ContinuityFollowupService.Describe(c.Basis)</pre>}
+                @if(p.CanPrint){<button class="btn btn-outline-secondary btn-sm mb-2" disabled="@busy" @onclick="()=>Export(c.Incident.Id)">PDF ficha e historia de esta base</button>}
+                <details><summary>Historial firmado de bases, correcciones y retiradas</summary>@foreach(var e in c.History.Reverse()){<details class="border-top p-2"><summary>@e.Sequence · @ContinuityFollowupService.Kind(e.Kind) · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</summary><p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason</p><pre style="white-space:pre-wrap">@ContinuityFollowupService.DescribeEntry(e)</pre><pre style="white-space:pre-wrap">@ContinuityFollowupService.SourcesText(e)</pre></details>}</details>
+            </details>
+        }
+        @if(v.Activations.Count==0){<p>Sin activaciones registradas; no demuestra ausencia de episodios reales.</p>}
+        <h3>Simulacros: fuente independiente</h3><p><a href="/continuity/drills">Programación</a> · <a href="/continuity/drills/evaluations">Expedientes de ejecución y revisión</a>. Aquí se muestran resúmenes, no se duplican sus registros.</p>
+        @foreach(var c in v.Drills.Evaluations)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>SIMULACRO · @c.Plan.Code · @c.Plan.Plan.Name</strong> · @c.Plan.Cohort</summary><p>Original de revisión/cierre @c.Plan.OriginalReviewDue.ToString("dd/MM/yyyy"); @(c.Plan.Withdrawn?"plan retirado":"plan declarado"). @DrillEvaluationService.Prospectivity(c)</p><ul>@foreach(var n in c.Notices){<li>@n</li>}</ul>@if(c.Facts!=null){<pre style="white-space:pre-wrap">@DrillEvaluationService.DescribeFacts(DrillEvaluationService.Facts(c.Facts),DrillEvaluationService.Plan(c.Facts))</pre>}else{<p>Sin hechos: no presumir ejecución/ausencia ni conformidad.</p>}@if(c.Review!=null){<pre style="white-space:pre-wrap">@DrillEvaluationService.DescribeReview(DrillEvaluationService.Review(c.Review))</pre><p>Revisión actual @(c.ReviewCurrent?"Sí":"No / pendiente"); firma REAL @c.Review.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC, @c.Review.RecordedByName.</p>}</details>
+        }
+        @if(p.CanRecord&&v.Activations.Count>0)
+        {
+            <h3>Documentar base original de una activación</h3><p>La primera firma fija el original y no lo puede sustituir una prórroga. Un error factual solo se corrige mediante la operación admin específica, con fuente histórica, impacto y firma, conservando el primer valor y todas las cohortes/firmas previas. No aprueba I-11 ni reescribe documentos emitidos. Si no conoce el original, conserve la brecha, no lo invente.</p><fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Activación existente<select class="form-select" @bind="selected" @bind:after="Select"><option value="">Seleccione activación</option>@foreach(var c in v.Activations){<option value="@c.Incident.Id">@c.Incident.Number · @c.Cohort @(c.Withdrawn?"(base retirada)":"")</option>}</select></label><label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="Reset"><option value="@ContingencyFollowupKind.BASIS_RECORDED">Registrar/revisar base y objetivos</option>@if(p.CanWithdraw&&Card?.Id!=null&&Card?.Withdrawn==false){<option value="@ContingencyFollowupKind.ORIGINAL_CORRECTED">Corregir error factual del original (admin, no prórroga)</option><option value="@ContingencyFollowupKind.WITHDRAWN">Retirada documentada de base (admin)</option>}</select></label>
+                @if(kind==ContingencyFollowupKind.BASIS_RECORDED)
+                {
+                    <div class="row mb-3"><label class="col-md-6">Vencimiento ORIGINAL documentado de revisión/cierre<input type="date" class="form-control" readonly="@(Card?.Id!=null)" @bind="form.OriginalReviewDue" /></label><label class="col-md-6">Fecha ACTUAL declarada (no actualiza próxima revisión nativa)<input type="date" class="form-control" @bind="form.CurrentReviewDue" /></label></div><button class="btn btn-outline-secondary btn-sm mb-3" @onclick="()=>form.CurrentReviewDue=form.OriginalReviewDue">Copiar original a actual</button>
+                    <label class="d-block mb-3">Fuente del plazo original y contraste histórico (código/versión/fecha, no deducido de próxima revisión)<textarea class="form-control" maxlength="4000" @bind="form.DeadlineSourceAndAssessment"></textarea></label><label class="d-block mb-3">Plan/protocolo, ámbito y objetivos aplicables en la fecha real<textarea class="form-control" maxlength="4000" @bind="form.MasterReferenceAndScope"></textarea></label><label class="d-block mb-3">Reprogramación: causa, riesgo y seguimiento<textarea class="form-control" maxlength="4000" @bind="form.ReschedulingAssessment"></textarea></label>
+                    <h4>Objetivos declarados, no medidas</h4><label class="d-block mb-2">Aplicabilidad RTO<select class="form-select" @bind="form.RtoApplicability">@foreach(var a in Enum.GetValues<RecoveryObjectiveApplicability>()){<option value="@a">@ContinuityDrillService.Applicability(a)</option>}</select></label><label class="d-block mb-2">Objetivo RTO en minutos (si aplicable)<input type="number" step="0.0001" min="0" max="5256000" class="form-control" @bind="form.RtoMinutes" /></label><label class="d-block mb-3">RTO: reloj, fuente y alcance o justificación/pendiente<textarea class="form-control" maxlength="3000" @bind="form.RtoDefinition"></textarea></label>
+                    <label class="d-block mb-2">Aplicabilidad RPO<select class="form-select" @bind="form.RpoApplicability">@foreach(var a in Enum.GetValues<RecoveryObjectiveApplicability>()){<option value="@a">@ContinuityDrillService.Applicability(a)</option>}</select></label><label class="d-block mb-2">Objetivo RPO en minutos (cero es objetivo posible, no resultado)<input type="number" step="0.0001" min="0" max="5256000" class="form-control" @bind="form.RpoMinutes" /></label><label class="d-block mb-3">RPO: reloj, datos y fuente o justificación/pendiente<textarea class="form-control" maxlength="3000" @bind="form.RpoDefinition"></textarea></label>
+                }
+                else if(kind==ContingencyFollowupKind.ORIGINAL_CORRECTED)
+                {
+                    <div class="alert alert-warning">Solo error factual acreditado, no nueva fecha acordada ni prórroga. La base debe estar activa y sus fuentes actuales. No cambia fecha actual, alcance, objetivos ni responsable. Invalidará la actualidad de evaluaciones ligadas a la base previa.</div>
+                    @if(Card is{}current){<p>@ContinuityFollowupService.OriginalTrace(current)</p>}
+                    <label class="d-block mb-3">Original CORREGIDO según evidencia histórica<input type="date" class="form-control" @bind="form.OriginalReviewDue" /></label>
+                    <label class="d-block mb-3">Fecha ACTUAL conservada, sin reprogramar<input type="date" class="form-control" readonly @bind="form.CurrentReviewDue" /></label>
+                    <label class="d-block mb-3">Fuente del original correcto y contraste histórico<textarea class="form-control" maxlength="4000" @bind="form.DeadlineSourceAndAssessment"></textarea></label>
+                    <label class="d-block mb-3">Error factual y por qué no es reprogramación<textarea class="form-control" maxlength="4000" @bind="form.OriginalCorrectionAssessment"></textarea></label>
+                    <label class="d-block mb-3">Valoración de fecha actual conservada frente al original corregido<textarea class="form-control" maxlength="4000" @bind="form.ReschedulingAssessment"></textarea></label>
+                    <label class="d-block mb-3">Impacto: cohortes anterior/nueva, puntualidad, revisiones y PDF/indicadores emitidos; comunicaciones, responsables y acciones<textarea class="form-control" maxlength="5000" @bind="form.OriginalCorrectionImpact"></textarea></label>
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.OriginalCorrectionConfirmed" /> Confirmo error factual acreditado, no prórroga, y que he valorado el impacto sin borrar historia ni homologar demoras.</label>
+                }
+                <label class="d-block mb-3">Evidencia actual/aprobada y en vigor<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var d in p.Documents){<option value="@d.Id">@d.Label</option>}</select></label><label class="d-block mb-3">Responsable y seguimiento<textarea class="form-control" maxlength="4000" readonly="@(kind==ContingencyFollowupKind.ORIGINAL_CORRECTED)" @bind="form.ResponsibleAndFollowUp"></textarea></label><label class="d-block mb-3">Motivo de esta entrada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label><label class="d-block mb-3">Contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label><button class="btn btn-primary" disabled="@(!selected.HasValue||from?.Date!=p.From||to?.Date!=p.To)" @onclick="Record">Firmar y conservar (no cierre, no indicador)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private ContinuityFollowupView? view;private DateTime? from,to;private Guid? selected;private ContingencyFollowupKind kind;private ContingencyFollowupForm form=new();private string password="",reason="";private bool busy;private string? error,message;
+    private ContingencyFollowupCard? Card=>view?.Activations.SingleOrDefault(c=>c.Incident.Id==selected);
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Followup.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);from=view.Drills.Planning.From;to=view.Drills.Planning.To;selected=null;Select();}
+    private void Select(){kind=ContingencyFollowupKind.BASIS_RECORDED;Reset();}
+    private void Reset(){password="";reason="";form=kind!=ContingencyFollowupKind.WITHDRAWN&&Card?.Basis is{}f?JsonSerializer.Deserialize<ContingencyFollowupForm>(JsonSerializer.Serialize(f))!:new();form.ReschedulingAssessment="";form.OriginalCorrectionConfirmed=false;form.OriginalCorrectionAssessment="";form.OriginalCorrectionImpact="";}
+    private Task Record()=>Work(async()=>{if(view==null||!selected.HasValue)return;var p=view.Drills.Planning;try{await Followup.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,p.From,p.To,selected.Value,Card?.Token??Guid.Empty,ContinuityFollowupService.Fingerprint(view),kind,form,password,reason);}finally{password="";}await Load();message="Base firmada conservada; contingencia nativa sin modificaciones y sin activar indicador.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null)return;var p=view.Drills.Planning;var pdf=await Followup.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,p.From,p.To,id,ContinuityFollowupService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la fuente; actualice y coteje antes de firmar o exportar.";}catch(UnauthorizedAccessException){error="Sin permisos vigentes o cuenta bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Continuity followup {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

@@ -1,0 +1,119 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Forms
+@inject MiniLisPackageService Packages
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<MiniLisPackagesContent> Logger
+
+<PageTitle>Recepción técnica MiniLIS - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/quality/indicator-sources">Volver a fuentes externas de indicadores</a>
+    <h2 class="mt-3">MiniLIS · recepción técnica de paquetes</h2>
+    <p><a class="btn btn-outline-primary" href="/quality/manual-indicators">Registrar datos manuales con evidencia (no copia cifras de MiniLIS)</a></p>
+    <div class="alert alert-warning">@MiniLisPackageParser.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    @if(view is{}v)
+    {
+        <button class="btn btn-outline-primary mb-3" @onclick="()=>Work(Load)" disabled="@busy">Actualizar historial (descarta vista previa)</button>
+        @if(v.CanInspect)
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h3>Seleccionar paquete completo</h3>
+                <p>Seleccione juntos el índice y sus diez ficheros del mismo envío, no un ZIP. Se admiten sufijos locales «(1)», sin rutas ni nombres arbitrarios. Máximo 4 MiB por fichero, 20 MiB en total. La lectura no guarda los originales.</p>
+                <p>El intervalo se lee del índice, sin forzar un mes ni cambiar sus extremos. Para otro intervalo, genere otro paquete desde MiniLIS. No se suman periodos solapados.</p>
+                <fieldset disabled="@busy"><InputFile OnChange="Inspect" multiple accept=".pdf,.csv" class="form-control" /></fieldset>
+                <details class="mt-2"><summary>Once nombres esperados</summary><ul>@foreach(var name in MiniLisPackageParser.ExpectedFiles){<li>@name</li>}</ul></details>
+            </div></section>
+        }
+        @if(preview is{}p)
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h3>Vista previa · @p.Package.From.ToString("dd/MM/yyyy") a @p.Package.To.ToString("dd/MM/yyyy")</h3>
+                <p>Generación MiniLIS @p.Package.GeneratedUtc.ToString("dd/MM/yyyy HH:mm") UTC; versión @p.Package.SourceVersion. Ticket válido hasta @p.ExpiresUtc.ToString("HH:mm:ss") UTC. Huella <span class="text-break">@p.Package.PackageFingerprint</span>.</p>
+                <div class="alert alert-danger">Custodia de ficheros brutos BLOQUEADA/no habilitada. Solo se puede conservar un recibo agregado; no se importan filas ni se aprueban indicadores.</div>
+                @if(p.DuplicateKnown){<div class="alert alert-info">Este paquete ya tiene recibo para esta versión del lector; no se duplicará.</div>}
+                @if(p.OverlappingReceipts.Count>0){<div class="alert alert-warning">Hay @p.OverlappingReceipts.Count recibos con fechas solapadas. No sumar ni sustituir automáticamente. Revise el historial.</div>}
+                <div class="table-responsive"><table class="table table-bordered"><thead><tr><th>Dato declarado por MiniLIS</th><th>Valor y estado</th></tr></thead><tbody>@foreach(var m in p.Package.Metrics){<tr><td>@m.Code · @m.Name</td><td>@MiniLisPackageParser.MetricText(m)</td></tr>}</tbody></table></div>
+                <p>Trazabilidad: @p.Package.Trace.Rows filas; @p.Package.Trace.UniqueSamples claves distintas observadas; @p.Package.Trace.Acquired con adquisición; @p.Package.Trace.Validated con validación; @p.Package.Trace.PanelLinks relaciones muestra-panel. Claves y actores NO mostrados ni conservados.</p>
+                <p>Accesos: @p.Package.Access.Rows eventos; @p.Package.Access.NonemptyContexts contextos no vacíos; @p.Package.Access.ClinicalMarkerContexts con marcas identificativas. Textos/entidades/actores descartados, no copiados a QMS.</p>
+                <ul>@foreach(var i in p.Package.Issues){<li><strong>@i.Code:</strong> @i.Message</li>}</ul>
+                <details class="mb-3"><summary>Huellas verificadas</summary>@foreach(var f in p.Package.Files){<p class="text-break">@f.Name · @f.Bytes bytes · SHA-256 @f.Sha256 · @(f.ListedHashMatches?"Coincide con manifiesto":"Índice: huella propia, no firma externa")</p>}</details>
+                <fieldset disabled="@busy">
+                    <label class="d-block mb-3">Motivo del recibo técnico (sin datos identificativos)<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                    <label class="d-block mb-3">Contraseña actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                    <div class="d-flex flex-wrap gap-3"><button class="btn btn-primary" disabled="@p.DuplicateKnown" @onclick="Save">Firmar recibo agregado (no importa datos)</button>
+                    @if(v.CanPrint){<button class="btn btn-outline-secondary" @onclick="()=>Export(null,p.TicketId)">PDF vista previa</button>}
+                    <button class="btn btn-outline-secondary" @onclick="Clear">Descartar vista previa</button></div>
+                </fieldset>
+            </div></section>
+        }
+        <h3>Recibos técnicos conservados</h3>
+        <p>No sustituyen los originales custodiados por el laboratorio ni se suman como indicadores. No hay edición ni borrado de los recibos.</p>
+        @if(v.Receipts.Count==0){<p>Sin recibos. No prueba ausencia de actividad ni disponibilidad completa.</p>}
+        @foreach(var e in v.Receipts)
+        {
+            var data=MiniLisPackageService.Package(e);
+            <details class="border rounded p-3 mb-3"><summary>@e.From.ToString("dd/MM/yyyy") a @e.To.ToString("dd/MM/yyyy") · @e.RecordedByName · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC</summary>
+                <p>ID @e.Id; lector fijado @e.ParserVersion; generación MiniLIS @e.SourceGeneratedUtc.ToString("O"); motivo @e.Reason.</p><p class="text-break">Paquete @e.PackageFingerprint</p>
+                <p>Recibo FIJADO, sin custodia bruta ni activación de indicadores.</p>
+                <p><a class="btn btn-outline-primary" href="@($"/quality/minilis-packages/{e.Id}/components")">Revisar aportación por indicador</a></p>
+                <ul>@foreach(var m in data.Metrics){<li>@m.Code · @MiniLisPackageParser.MetricText(m)</li>}</ul>
+                <ul>@foreach(var issue in data.Issues){<li>@issue.Code: @issue.Message</li>}</ul>
+                @if(v.CanPrint){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(e.Id,null)">PDF de este recibo</button>}
+            </details>
+        }
+    }
+</div>
+
+@code {
+    private MiniLisReceiptView? view;
+    private MiniLisPreview? preview;
+    private bool busy;
+    private string password="",reason="";
+    private string? error,message;
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private void Clear(){Packages.ClearPreview();preview=null;password="";reason="";}
+    private async Task Load(){Clear();view=await Packages.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User);}
+    private Task Inspect(InputFileChangeEventArgs args)=>Work(async()=>
+    {
+        Clear();var actor=(await Authentication.GetAuthenticationStateAsync()).User;await Packages.RequireInspectionAsync(actor);
+        if(args.FileCount!=11)throw new DocumentWorkflowException("Seleccione los once ficheros juntos.");
+        var files=args.GetMultipleFiles(11);
+        if(files.Sum(f=>f.Size)>MiniLisPackageParser.MaxTotalBytes||files.Any(f=>f.Size<=0||f.Size>MiniLisPackageParser.MaxFileBytes))throw new DocumentWorkflowException("Tamaño de paquete o fichero fuera de los límites.");
+        var uploads=new List<MiniLisUpload>();
+        try
+        {
+            foreach(var file in files)
+            {
+                MiniLisPackageParser.CanonicalName(file.Name);
+                await using var stream=file.OpenReadStream(MiniLisPackageParser.MaxFileBytes);using var memory=new MemoryStream();await stream.CopyToAsync(memory);uploads.Add(new(file.Name,memory.ToArray()));
+            }
+            preview=await Packages.InspectAsync(actor,uploads);view=await Packages.ReadAsync(actor);
+        }
+        finally{foreach(var u in uploads)Array.Clear(u.Bytes);}
+    });
+    private Task Save()=>Work(async()=>
+    {
+        if(view==null||preview==null)return;
+        try{await Packages.SaveAsync((await Authentication.GetAuthenticationStateAsync()).User,preview.TicketId,preview.ViewFingerprint,password,reason);}finally{password="";}
+        await Load();message="Recibo técnico conservado. Originales/filas NO guardados; no se han importado ni aprobado indicadores.";
+    });
+    private Task Export(Guid? saved,Guid? ticket)=>Work(async()=>
+    {
+        if(view==null)return;var result=await Packages.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,view.Fingerprint,saved,ticket);
+        await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
+    });
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=null;message=null;
+        try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}
+        catch(DbUpdateConcurrencyException){error="Cambió el historial. Actualice y vuelva a leer/revisar el paquete antes de registrar o exportar.";}
+        catch(UnauthorizedAccessException){Clear();error="Sin permisos vigentes para esta operación.";}
+        catch(Exception ex){Clear();var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"MiniLIS receipt {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}
+        finally{busy=false;}
+    }
+}

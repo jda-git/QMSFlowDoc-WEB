@@ -1,0 +1,99 @@
+@page "/improvement/suppliers"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject SupplierQualificationService Records
+@inject SupplierQualificationPdfService Reports
+@inject DocumentReadingService Laboratory
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<SupplierQualifications> Logger
+
+<PageTitle>Evaluación de proveedores - QMSFlowDoc</PageTitle>
+<section class="p-4"><a href="/improvement">Volver a Mejora Continua</a><h2 class="mt-3">Evaluación de proveedores</h2>
+<p>Seleccione un proveedor para evaluar un producto o servicio concreto, o abra un expediente para continuar su evaluación o reevaluarlo.</p>
+<details class="mb-3"><summary>Alcance del registro y límites</summary>
+    <p>REG-CIT-GEN-007-01: listado enlazado al maestro de Inventario. REG-CIT-GEN-007-02: evaluación y reevaluación por alcance. ANX-CIT-011 sigue siendo la guía.</p>
+    <p>@SupplierQualificationPdfService.Limits</p>
+</details>
+@if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}@if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+@if(actor?.Permissions.CanRead!=true){<p class="alert alert-warning">Acceso restringido por defecto a Calidad, Dirección y Administración. El expediente puede referenciar contratos y evidencias institucionales restringidas.</p>}
+else{<fieldset disabled="@busy" class="border-0 p-0">
+@if (!editing)
+{
+<div class="d-flex flex-wrap gap-2 mb-3">@if(actor.Permissions.CanCreate){<button class="btn btn-primary" @onclick="()=>NewAsync()">Nueva evaluación</button>}<button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar</button>@if(actor.Permissions.CanPrint){<button class="btn btn-outline-primary" @onclick="MasterPdfAsync">PDF listado maestro filtrado</button>}</div>
+<label for="sq-search">Buscar proveedor, código o alcance</label><input id="sq-search" class="form-control mb-2" @bind="search" @bind:event="oninput" />
+<div class="table-responsive border rounded mb-4" style="max-height:400px;overflow:auto"><table class="table table-hover"><thead><tr><th>Proveedor / alcance</th><th>Criticidad y estado actual</th><th>Próxima evaluación</th><th>Expediente</th></tr></thead><tbody>
+@foreach (var supplier in FilteredSuppliers)
+{
+    var visible = FilteredScopes.Where(s => s.SupplierId == supplier.Id).ToList();
+    if (visible.Count == 0)
+    {
+        <tr>
+            <td>@supplier.Name</td><td>Pendiente de evaluación</td><td>—</td>
+            <td>@if (actor.Permissions.CanCreate) { <button class="btn btn-sm btn-outline-primary" @onclick="() => NewAsync(supplier.Id)">Evaluar</button> }</td>
+        </tr>
+    }
+    foreach (var scope in visible)
+    {
+        var current = SupplierQualificationService.Current(scope);
+        var p = current is null ? null : SupplierQualificationService.Data(current);
+        var draft = scope.Assessments.FirstOrDefault(r => r.Status == SupplierQualificationStatus.DRAFT);
+        var displayed = p ?? (draft is null ? null : SupplierQualificationService.Data(draft));
+        <tr>
+            <td>@supplier.Name · @scope.Code<br />@displayed?.ScopeDescription</td>
+            <td>@displayed?.Criticality<br />@SupplierQualificationService.State(scope)</td>
+            <td>@p?.NextReviewOn.ToString("dd/MM/yyyy")<br />@p?.RestrictionsActionsAndCommunication</td>
+            <td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenScopeAsync(scope.Id)">@(draft is null ? "Ver expediente" : "Abrir borrador")</button></td>
+        </tr>
+    }
+}
+</tbody></table></div>
+}
+@if(editing){<div class="card p-3 mb-4"><h4>Preparación, no aprobación de uso</h4><label for="sq-supplier">Proveedor del maestro de Inventario</label><select id="sq-supplier" class="form-select mb-2" disabled="@(editId!=Guid.Empty)" @bind="supplierId"><option value="@Guid.Empty">Seleccione</option>@foreach(var s in suppliers){<option value="@s.Id">@s.Name</option>}</select><label for="sq-code">Código estable de producto/servicio o alcance (mismo proveedor y código = nueva revisión)</label><input id="sq-code" class="form-control mb-3" maxlength="100" disabled="@(editId!=Guid.Empty)" @bind="scopeCode" /><SupplierQualificationEditor Model="form" Owners="owners" EvidenceOptions="evidenceOptions" /><label for="sq-save-reason">Motivo de alta/corrección</label><textarea id="sq-save-reason" class="form-control mb-2" maxlength="4000" @bind="notes"></textarea><button class="btn btn-primary me-2" @onclick="SaveAsync">Guardar preparación</button><button class="btn btn-light" @onclick="()=>editing=false">Cancelar formulario</button></div>}
+else if(selectedScope is {} scope){<div class="card p-3 mb-4"><h4>@Name(scope.SupplierId) · @scope.Code</h4><p>@SupplierQualificationService.State(scope)</p><label><input type="checkbox" class="form-check-input me-2" @bind="includeCancelled" />Incluir preparaciones anuladas</label><label for="sq-revision">Evaluaciones del expediente (actual, preparaciones e históricas)</label><select id="sq-revision" class="form-select my-2" value="@selectedId" @onchange="SelectAssessment">@foreach(var r in scope.Assessments.Where(r=>includeCancelled||r.Status!=SupplierQualificationStatus.CANCELLED).OrderByDescending(r=>r.Version)){<option value="@r.Id">Revisión @r.Version · @r.Status @(scope.CurrentAssessmentId==r.Id?" · ACTUAL":"")</option>}</select>
+@if(Selected is {} record){<p>Preparó @record.CreatedByName · @record.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"). Confirmó @(record.ConfirmedByName??"Pendiente") · @record.ConfirmedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm").</p><div class="d-flex flex-wrap gap-2 my-2">@if(actor.Permissions.CanEdit&&record.Status==SupplierQualificationStatus.DRAFT){<button class="btn btn-outline-primary" @onclick="EditAsync">Editar preparación</button>}@if(actor.Permissions.CanCreate){<button class="btn btn-outline-primary" @onclick="RevisionAsync">Preparar nueva evaluación de este alcance</button>}@if(actor.Permissions.CanPrint){<button class="btn btn-outline-primary" @onclick="AssessmentPdfAsync">PDF evaluación e historial</button>}</div><details><summary>Ver todos los datos y evidencias almacenados</summary><fieldset disabled class="border-0 p-0"><SupplierQualificationEditor Model="viewForm" Owners="owners" ReadOnly="true" /></fieldset></details>
+<SupplierEvidenceEditor @key="viewForm" Model="viewForm" ReadOnly="true" AssessmentId="record.Id" />
+@if(actor.Permissions.CanApprove){<hr /><label for="sq-decision-notes">Valoración de correspondencia con evidencia / motivo de anulación / suspensión</label><textarea id="sq-decision-notes" class="form-control mb-2" maxlength="4000" @bind="notes"></textarea><label for="sq-password">Contraseña actual (del usuario que registra la decisión)</label><input id="sq-password" type="password" autocomplete="current-password" class="form-control mb-2" @bind="password" @bind:event="oninput" />
+@if(record.Status==SupplierQualificationStatus.DRAFT){var evidenceIssues=SupplierQualificationService.EvidenceIssues(viewForm);
+<div class="alert alert-warning" role="status" hidden="@(evidenceIssues.Count==0)"><strong>Antes de confirmar</strong><ul class="mb-0">@foreach(var issue in evidenceIssues){<li>@issue</li>}</ul></div>
+<label class="d-block mb-2"><input type="checkbox" class="form-check-input me-2" @bind="reassessSuspension" />Si hay suspensión preventiva, declaro su reevaluación expresa con evidencia y condiciones actuales. No se levanta por guardar una preparación.</label><button class="btn btn-success me-2" disabled="@(evidenceIssues.Count>0)" @onclick="ConfirmAsync">Confirmar evaluación documentada</button><button class="btn btn-outline-danger" @onclick="CancelAsync">Anular preparación, sin borrar</button>}
+<details class="mt-3"><summary>Suspender preventivamente este alcance</summary><p>Registra contención/riesgo y evidencia ahora. No modifica una decisión histórica ni bloquea físicamente compras, equipos o lotes. Su levantamiento exige otra evaluación confirmada.</p><RestrictedEvidenceEditor Model="suspensionEvidence" Prefix="sq-suspension" /><button class="btn btn-danger mt-2" @onclick="SuspendAsync">Registrar suspensión preventiva</button></details>}
+}
+<h5 class="mt-3">Historial del alcance</h5>@foreach(var action in scope.Actions.OrderByDescending(a=>a.At)){<p>@action.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @action.UserName · @SupplierQualificationPdfService.ActionLabel(action.Kind)<br />@action.Notes</p>}
+</div>}
+</fieldset>}
+</section>
+@code{
+    private ControlledRecordActor? actor;private List<SupplierMasterOption> suppliers=new();private List<SupplierQualificationScope> scopes=new();private List<DocumentReaderOption> owners=new();
+    private SupplierQualificationScope? selectedScope;private Guid selectedId,editId,editToken,supplierId;private string scopeCode="",search="",notes="";private string? password,error,message;private bool editing,busy,includeCancelled,reassessSuspension;
+    private SupplierQualificationData form=SupplierQualificationService.NewForm(),viewForm=SupplierQualificationService.NewForm();private RestrictedEvidenceReference suspensionEvidence=new();
+    private IReadOnlyList<SupplierEvidenceOption> evidenceOptions = [];
+    private SupplierQualification? Selected=>selectedScope?.Assessments.SingleOrDefault(r=>r.Id==selectedId);
+    private string Name(Guid id)=>suppliers.SingleOrDefault(s=>s.Id==id)?.Name??"Proveedor histórico "+id;
+    private IEnumerable<SupplierQualificationScope> FilteredScopes=>scopes.Where(s=>search==""||(Name(s.SupplierId)+" "+s.Code+" "+(SupplierQualificationService.Current(s) is {} r?SupplierQualificationService.Data(r).ScopeDescription:"")).Contains(search,StringComparison.CurrentCultureIgnoreCase));
+    private IReadOnlyList<SupplierMasterOption> FilteredSuppliers=>suppliers.Where(s=>search==""||s.Name.Contains(search,StringComparison.CurrentCultureIgnoreCase)||FilteredScopes.Any(c=>c.SupplierId==s.Id)).ToList();
+    private async Task<ClaimsPrincipal> UserAsync()=>(await Authentication.GetAuthenticationStateAsync()).User;
+    protected override Task OnInitializedAsync()=>RunAsync(ReloadAsync);
+    private async Task ReloadAsync(){var u=await UserAsync();actor=await Records.AccessAsync(u);if(actor?.Permissions.CanRead!=true){scopes.Clear();suppliers.Clear();selectedScope=null;return;}suppliers=await Records.SuppliersAsync(u);scopes=await Records.ListAsync(u);owners=await Records.OwnersAsync(u);evidenceOptions=await Records.DocumentEvidenceOptionsAsync(u);if(selectedScope!=null){selectedScope=scopes.SingleOrDefault(s=>s.Id==selectedScope.Id);if(Selected!=null)viewForm=SupplierQualificationService.Data(Selected);}}
+    private void Reset(){password=null;notes="";reassessSuspension=false;suspensionEvidence=new();}
+    private Task RefreshAsync()=>RunAsync(ReloadAsync);
+    private Task NewAsync(Guid supplier = default)=>RunAsync(()=>{Reset();form=SupplierQualificationService.NewForm();supplierId=supplier;editId=editToken=Guid.Empty;scopeCode="";editing=true;return Task.CompletedTask;});
+    private Task OpenScopeAsync(Guid id)=>RunAsync(async()=>{await ReloadAsync();selectedScope=scopes.Single(s=>s.Id==id);selectedId=selectedScope.Assessments.FirstOrDefault(r=>r.Status==SupplierQualificationStatus.DRAFT)?.Id??selectedScope.CurrentAssessmentId??selectedScope.Assessments.OrderByDescending(r=>r.Version).First().Id;viewForm=SupplierQualificationService.Data(Selected!);editing=false;Reset();});
+    private void SelectAssessment(ChangeEventArgs e){if(Guid.TryParse(e.Value?.ToString(),out var id)){selectedId=id;viewForm=SupplierQualificationService.Data(Selected!);Reset();}}
+    private Task EditAsync()=>RunAsync(()=>{form=SupplierQualificationService.Data(Selected!);editId=Selected!.Id;editToken=Selected.RevisionToken;supplierId=selectedScope!.SupplierId;scopeCode=selectedScope.Code;editing=true;Reset();return Task.CompletedTask;});
+    private Task RevisionAsync()=>RunAsync(()=>{form=SupplierQualificationService.Data(Selected!);form.Kind=SupplierQualificationKind.PERIODIC;form.EvaluationOn=DateTime.Today;form.NextReviewOn=DateTime.Today.AddYears(1);form.Decision=SupplierQualificationDecision.PENDING;form.Conclusion="";form.RiskControlledAndLocalAcceptanceComplete=form.InstitutionalReviewsAndImpartialityChecked=false;foreach(var c in form.Criteria){c.Result=SupplierCriterionResult.PENDING;c.EvidenceAndConclusion="";}editId=editToken=Guid.Empty;supplierId=selectedScope!.SupplierId;scopeCode=selectedScope.Code;editing=true;Reset();return Task.CompletedTask;});
+    private Task SaveAsync()=>RunAsync(async()=>{var id=await Records.SaveDraftAsync(await UserAsync(),editId,editToken,supplierId,scopeCode,form,notes);editing=false;await ReloadAsync();selectedScope=scopes.Single(s=>s.Assessments.Any(r=>r.Id==id));selectedId=id;viewForm=SupplierQualificationService.Data(Selected!);Reset();message="Preparación guardada. No cambia la decisión actual ni levanta suspensiones.";});
+    private Task ConfirmAsync()=>DecisionAsync(async()=>await Records.ConfirmAsync(await UserAsync(),Selected!.Id,Selected.RevisionToken,selectedScope!.RevisionToken,password??"",notes,reassessSuspension));
+    private Task CancelAsync()=>DecisionAsync(async()=>{await Records.CancelAsync(await UserAsync(),Selected!.Id,Selected.RevisionToken,notes,password??"");includeCancelled=true;});
+    private Task SuspendAsync()=>DecisionAsync(async()=>await Records.SuspendAsync(await UserAsync(),selectedScope!.Id,selectedScope.RevisionToken,notes,suspensionEvidence,password??""));
+    private Task DecisionAsync(Func<Task> act)=>RunAsync(async()=>{try{await act();message="Decisión documentada. No se ha realizado compra, bloqueo físico, liberación técnica ni firma por terceros.";Reset();}finally{password=null;await ReloadAsync();}});
+    private Task AssessmentPdfAsync()=>RunAsync(async()=>{var u=await UserAsync();var s=await Records.GetAsync(u,selectedScope!.Id,true);var r=s.Assessments.Single(r=>r.Id==selectedId);await DownloadAsync(u,s.Id,"Proveedor_"+r.Id.ToString("N"),Reports.Assessment(s,r,await Laboratory.LaboratoryAsync()),"Evaluación r"+r.Version);});
+    private Task MasterPdfAsync()=>RunAsync(async()=>{await ReloadAsync();if(actor?.Permissions.CanPrint!=true)throw new UnauthorizedAccessException();var u=await UserAsync();await DownloadAsync(u,Guid.Empty,"Listado_proveedores",Reports.Master(FilteredSuppliers,FilteredScopes.ToList(),await Laboratory.LaboratoryAsync(),"Búsqueda: "+search),"Listado; búsqueda: "+search);});
+    private async Task DownloadAsync(ClaimsPrincipal u,Guid id,string name,byte[] bytes,string filter){await Records.LogExportAsync(u,id,bytes,filter);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(bytes),name+".pdf","application/pdf");}
+    private async Task RunAsync(Func<Task> act){if(busy)return;busy=true;error=message=null;try{await act();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(UnauthorizedAccessException){error="No dispone de permisos actuales.";}catch(DbUpdateConcurrencyException){error="El expediente cambió. Actualice y vuelva a valorar.";}catch(Exception ex){var incident=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Error de proveedores. Incidencia {Incident}",incident);error="No se pudo completar la operación. Incidencia: "+incident;}finally{busy=false;}}
+}

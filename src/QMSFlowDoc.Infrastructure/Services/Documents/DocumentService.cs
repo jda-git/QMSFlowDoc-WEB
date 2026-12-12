@@ -56,7 +56,7 @@ public class DocumentService : IDocumentService
                 d.NextReviewDue,
                 d.CreatedAt,
                 d.UpdatedAt,
-                CurrentVersionLabel = d.Versions.Where(v => v.IsCurrent).Select(v => v.VersionLabel).FirstOrDefault() ?? "1.0"
+                CurrentVersionLabel = d.Versions.Where(v => v.IsCurrent).Select(v => v.VersionLabel).FirstOrDefault() ?? ""
             })
             .ToListAsync();
 
@@ -90,6 +90,7 @@ public class DocumentService : IDocumentService
     public async Task<Document?> GetDocumentByIdAsync(Guid id)
     {
         return await _context.Documents
+            .AsNoTracking()
             .Include(d => d.DocumentType)
             .Include(d => d.Folder)
             .Include(d => d.Versions)
@@ -226,6 +227,10 @@ public class DocumentService : IDocumentService
     {
         var doc = await _context.Documents.FindAsync(id);
         if (doc == null) return false;
+        await _context.Entry(doc).ReloadAsync();
+        if (await _context.DocumentPublications.AnyAsync(p => p.DocumentId == id && p.OpenSlot != null)) throw new DocumentWorkflowException("La identificación de una publicación abierta está fijada. Resuelva o cancele su preparación antes de editar metadatos.");
+        if (doc.Status == DocumentStatus.APPROVED && (doc.DocCode != request.DocCode || doc.Title != request.Title || doc.DocumentTypeId != request.DocumentTypeId || doc.Area != request.Area || doc.Process != request.Process || (request.ReviewIntervalMonths.HasValue && doc.ReviewIntervalMonths != request.ReviewIntervalMonths)))
+            throw new DocumentWorkflowException("Los metadatos de una versión aprobada no se sobrescriben. Cargue una nueva versión y complete su control previo; para ampliar la revisión sin cambiar contenido utilice Revisión documental sin cambios.");
 
         if (doc.DocCode != request.DocCode && await _context.Documents.AnyAsync(d => d.DocCode == request.DocCode && d.Id != id && !d.IsDeleted))
         {
@@ -257,67 +262,70 @@ public class DocumentService : IDocumentService
     }
 
     /// <inheritdoc/>
-    public async Task<bool> UpdateStatusAsync(Guid id, DocumentStatus newStatus, string comments, Guid? userId, string username, string? confirmPassword = null)
+    public async Task<bool> UpdateStatusAsync(Guid id, DocumentStatus newStatus, string comments, Guid? userId, string username, string? confirmPassword = null, Guid? expectedVersionId = null, Guid? controlRevision = null)
     {
-        var doc = await _context.Documents.FindAsync(id);
+        if (!userId.HasValue) throw new DocumentWorkflowException("Usuario no identificado para la decisión documental.");
+        DocumentReviewPolicy.Required(comments, "justificación de la decisión", 4000);
+        var account = await DocumentControlSupport.PermissionAsync(_context, userId.Value, "Documents", p => newStatus == DocumentStatus.APPROVED ? p.CanApprove : p.CanEdit);
+        if (newStatus == DocumentStatus.APPROVED)
+        {
+            await DocumentControlSupport.PermissionAsync(_context, userId.Value, "DocumentReviews", p => p.CanApprove);
+            await DocumentControlSupport.ConfirmAsync(_context, _userManager, userId.Value, confirmPassword ?? "");
+        }
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+        account = await DocumentControlSupport.PermissionAsync(_context, userId.Value, "Documents", p => newStatus == DocumentStatus.APPROVED ? p.CanApprove : p.CanEdit);
+        if (newStatus == DocumentStatus.APPROVED) await DocumentControlSupport.PermissionAsync(_context, userId.Value, "DocumentReviews", p => p.CanApprove);
+        var doc = await _context.Documents.SingleOrDefaultAsync(d => d.Id == id);
         if (doc == null) return false;
+        await _context.Entry(doc).ReloadAsync();
 
         var oldStatus = doc.Status;
+        if (await _context.DocumentPublications.AnyAsync(p => p.DocumentId == id && p.OpenSlot != null))
+            throw new DocumentWorkflowException("Existe una publicación inicial o sucesora en preparación o pendiente. Resuelva o cancele ese expediente antes de cambiar el estado del documento por el circuito ordinario.");
         
         // Validar transición usando la máquina de estados
         if (!DocumentWorkflow.CanTransition(oldStatus, newStatus))
         {
-            throw new InvalidOperationException(DocumentWorkflow.GetTransitionError(oldStatus, newStatus));
+            throw new DocumentWorkflowException(DocumentWorkflow.GetTransitionError(oldStatus, newStatus));
         }
 
         if (newStatus == DocumentStatus.APPROVED)
         {
-            // 1. Reautenticación por contraseña
-            if (string.IsNullOrWhiteSpace(confirmPassword))
-            {
-                throw new InvalidOperationException("Se requiere confirmación de contraseña para la firma electrónica de aprobación.");
-            }
-
-            if (!userId.HasValue)
-            {
-                throw new InvalidOperationException("Usuario no identificado para firmar la aprobación.");
-            }
-
-            var appUser = await _userManager.FindByIdAsync(userId.Value.ToString());
-            if (appUser == null)
-            {
-                throw new InvalidOperationException("El usuario firmante no existe.");
-            }
-
-            var isPasswordValid = await _userManager.CheckPasswordAsync(appUser, confirmPassword);
-            if (!isPasswordValid)
-            {
-                throw new InvalidOperationException("La contraseña ingresada es incorrecta. No se pudo validar la firma electrónica.");
-            }
-
-            // 2. Anti-auto-aprobación (ISO 15189)
-            var currentVersion = await _context.DocumentVersions
-                .Where(v => v.DocumentId == id && v.IsCurrent)
-                .FirstOrDefaultAsync();
-
-            if (currentVersion != null)
-            {
-                if (currentVersion.CreatedByUserId.HasValue && currentVersion.CreatedByUserId.Value == userId.Value)
-                {
-                    throw new InvalidOperationException("No se permite la auto-aprobación del documento (ISO 15189). El usuario que lo aprueba debe ser diferente al que subió la versión.");
-                }
-                
-                currentVersion.ApprovedByUserId = userId;
-                currentVersion.ApprovalDate = DateTime.UtcNow;
-                currentVersion.EffectiveFrom = DateTime.UtcNow;
-            }
+            if (oldStatus != DocumentStatus.REVIEW) throw new DocumentWorkflowException("Solo se aprueba una versión en revisión; una aprobación previa no se vuelve a firmar ni sobrescribir.");
+            var versions = await _context.DocumentVersions.Where(v => v.DocumentId == id && v.IsCurrent).ToListAsync();
+            if (versions.Count != 1) throw new DocumentWorkflowException("El documento debe tener exactamente una versión actual identificada.");
+            var currentVersion = versions[0]; await _context.Entry(currentVersion).ReloadAsync();
+            if (!expectedVersionId.HasValue || expectedVersionId != currentVersion.Id) throw new DocumentWorkflowException("La versión a aprobar debe estar identificada y seguir siendo la que consultó. Actualice la ficha antes de continuar.");
+            if (!currentVersion.CreatedByUserId.HasValue) throw new DocumentWorkflowException("La versión no tiene autor de carga identificado; regularice la trazabilidad antes de aprobar, sin inventar autoría histórica.");
+            if (currentVersion.CreatedByUserId == userId.Value) throw new DocumentWorkflowException("No se permite la autoaprobación en QMS: debe aprobar otra persona autorizada distinta de quien cargó esta versión.");
+            var control = await _context.DocumentReviewRecords.SingleOrDefaultAsync(r => r.DocumentVersionId == currentVersion.Id && r.Kind == DocumentReviewKind.VERSION_APPROVAL && r.Status == DocumentReviewStatus.READY_FOR_APPROVAL);
+            if (control == null) throw new DocumentWorkflowException("Complete el control previo y las revisiones técnica y de calidad en Gestor Documental → Revisión y aprobación antes de aprobar esta versión.");
+            await _context.Entry(control).ReloadAsync(); DocumentReviewPolicy.Unchanged(control, doc, currentVersion); DocumentReviewPolicy.Validate(control, currentVersion);
+            if (!controlRevision.HasValue || controlRevision != control.RevisionToken) throw new DocumentWorkflowException("El control previo cambió o no fue consultado. Abra de nuevo la aprobación para revisar la decisión vigente.");
+            if (control.TechnicalReviewerUserId == null || control.QualityReviewerUserId == null) throw new DocumentWorkflowException("Faltan las revisiones técnica y de calidad identificadas.");
+            await DocumentControlSupport.VerifyFileAsync(_storageService, currentVersion);
+            var now = DateTime.UtcNow; currentVersion.ApprovedByUserId = userId; currentVersion.ApprovalDate = now; currentVersion.EffectiveFrom = now;
+            doc.NextReviewDue = DocumentReviewPolicy.Form(control).NextReviewOn.Date;
+            control.Status = DocumentReviewStatus.COMPLETED; control.OpenSlot = null; control.CompletedAt = now; control.CompletedByUserId = userId; control.CompletedByName = DocumentControlSupport.Name(account); control.CompletionNotes = comments.Trim(); control.RevisionToken = Guid.NewGuid();
+            DocumentControlSupport.Action(_context, control, userId.Value, DocumentControlSupport.Name(account), "APPROVE_VERSION", comments.Trim());
+            DocumentControlSupport.Audit(_context, userId.Value, DocumentControlSupport.Name(account), "APPROVE", nameof(DocumentVersion), currentVersion.Id, comments.Trim());
         }
 
         doc.Status = newStatus;
         doc.UpdatedAt = DateTime.UtcNow;
 
-        await LogAuditAsync("STATUS_CHANGE", "Document", id, $"Estado cambiado de {oldStatus} a {newStatus}. Motivo: {comments}", userId, username);
-        return await _context.SaveChangesAsync() > 0;
+        await LogAuditAsync("STATUS_CHANGE", "Document", id, $"Estado cambiado de {oldStatus} a {newStatus}. Motivo: {comments}", userId, DocumentControlSupport.Name(account));
+        var changed = await _context.SaveChangesAsync() > 0; await transaction.CommitAsync(); return changed;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            // Do not let a later Identity save persist a failed approval from this long-lived context.
+            _context.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -325,6 +333,9 @@ public class DocumentService : IDocumentService
     {
         var doc = await _context.Documents.FindAsync(id);
         if (doc == null) return false;
+
+        if (await _context.DocumentPublications.AnyAsync(p => p.DocumentId == id && p.OpenSlot != null)) throw new DocumentWorkflowException("Resuelva primero el expediente de publicación abierto; no se oculta su documento base.");
+        if (await _context.RetentionCases.AnyAsync(c => c.Status != RetentionCaseStatus.CANCELLED && c.DocumentVersionId != null && _context.DocumentVersions.Any(v => v.Id == c.DocumentVersionId && v.DocumentId == id))) throw new DocumentWorkflowException("Hay versiones con expediente de conservación/custodia. No se ocultan mediante papelera; consulte su historial en Conservación.");
 
         doc.IsDeleted = true;
         doc.UpdatedAt = DateTime.UtcNow;
@@ -344,11 +355,17 @@ public class DocumentService : IDocumentService
         Guid? userId, 
         string username)
     {
+        await using var uploadTransaction = await _context.Database.BeginTransactionAsync();
         var doc = await _context.Documents
             .Include(d => d.Folder)
             .Include(d => d.Versions)
             .FirstOrDefaultAsync(d => d.Id == id);
         if (doc == null) return false;
+        await _context.Entry(doc).ReloadAsync();
+        foreach (var loadedVersion in doc.Versions) await _context.Entry(loadedVersion).ReloadAsync();
+
+        if (doc.Status == DocumentStatus.APPROVED || await _context.DocumentPublications.AnyAsync(p => p.DocumentId == id && p.OpenSlot != null))
+            throw new DocumentWorkflowException("Para conservar la versión vigente, prepare la sucesora desde Gestor Documental → Publicación programada. No cargue sobre la versión operativa.");
 
         if (!Path.GetExtension(fileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
         {
@@ -381,6 +398,7 @@ public class DocumentService : IDocumentService
         var parsedVersion = ParseVersionLabel(versionLabel, major, minor);
         major = parsedVersion.Major;
         minor = parsedVersion.Minor;
+        if (doc.Versions.Any(v => string.Equals(v.VersionLabel, parsedVersion.Label, StringComparison.OrdinalIgnoreCase))) throw new DocumentWorkflowException("La edición ya existe, incluso si se canceló su publicación. Cargue una edición nueva e identificada.");
 
         var newVersion = new DocumentVersion
         {
@@ -412,10 +430,14 @@ public class DocumentService : IDocumentService
         doc.UpdatedAt = DateTime.UtcNow;
 
         await LogAuditAsync("UPLOAD", "Document", doc.Id, $"Cargada versión {newVersion.VersionLabel} del archivo: {fileName}", userId, username);
-            return await _context.SaveChangesAsync() > 0;
+            var savedChanges = await _context.SaveChangesAsync() > 0;
+            await uploadTransaction.CommitAsync();
+            return savedChanges;
         }
         catch
         {
+            await uploadTransaction.RollbackAsync();
+            _context.ChangeTracker.Clear();
             if (storageResult != null)
             {
                 await _storageService.ArchiveFileAsync(storageResult.RelativePath);
@@ -429,6 +451,7 @@ public class DocumentService : IDocumentService
     public async Task<byte[]?> GetFileContentAsync(Guid id)
     {
         var doc = await _context.Documents
+            .AsNoTracking()
             .Include(d => d.Versions)
             .FirstOrDefaultAsync(d => d.Id == id);
         if (doc == null) return null;
@@ -439,6 +462,7 @@ public class DocumentService : IDocumentService
             return null;
         }
 
+        if (currentVersion.UrgentValidUntil?.Date < DateTime.Today) throw new DocumentWorkflowException("NO USAR: venció la vigencia temporal de la versión urgente. Tramite retirada o sustitución; no se amplía por consultar o imprimir.");
         using var stream = await _storageService.ReadFileAsync(currentVersion.LocalFilePath);
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
@@ -465,7 +489,7 @@ public class DocumentService : IDocumentService
         return folder.Id;
     }
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string username)
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string username)
     {
         var audit = new AuditLog
         {
@@ -481,6 +505,7 @@ public class DocumentService : IDocumentService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask;
     }
 
     private static (int Major, int Minor, string Label) ParseVersionLabel(string? versionLabel, int defaultMajor, int defaultMinor)

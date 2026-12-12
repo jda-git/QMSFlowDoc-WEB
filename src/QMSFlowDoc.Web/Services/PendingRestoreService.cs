@@ -16,14 +16,12 @@ public static class PendingRestoreService
 
     public static string PendingRestorePath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "QMSFlowDoc",
+            QmsInstancePaths.StateDirectory,
             "pending_restore.json");
 
     public static string LastRestoreStatusPath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "QMSFlowDoc",
+            QmsInstancePaths.StateDirectory,
             "last_restore_status.json");
 
     public static async Task ScheduleRestoreAsync(PendingRestoreRequest request, CancellationToken ct = default)

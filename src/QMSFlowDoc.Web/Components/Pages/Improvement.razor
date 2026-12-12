@@ -6,6 +6,8 @@
 @using System.Text
 @using QMSFlowDoc.Application.Services.Identity
 @using QMSFlowDoc.Application.Services.Quality
+@using QMSFlowDoc.Application.Services.Inventory
+@using QMSFlowDoc.Web.Services
 @using QMSFlowDoc.Domain.Entities
 @using QMSFlowDoc.Domain.Identity
 @using QMSFlowDoc.Infrastructure.Persistence
@@ -13,9 +15,18 @@
 @inject QmsDbContext DbContext
 @inject IPermissionService PermissionService
 @inject IQualityService QualityService
+@inject IInventoryService InventoryService
+@inject IJSRuntime JS
 @inject IWebHostEnvironment WebHostEnvironment
 @inject IConfiguration Configuration
 @inject UserManager<ApplicationUser> UserManager
+@inject IndicatorPdfExportService IndicatorReports
+@inject RiskPdfExportService RiskReports
+@inject AmfeService AmfeRecords
+@inject InternalAuditPdfExportService InternalAuditReports
+@inject ManagementReviewPdfExportService ManagementReviewReports
+@inject ControlledRecordAccessService IndicatorAccess
+@inject ILogger<Improvement> Logger
 
 <PageTitle>Mejora Continua ISO - QMSFlowDoc</PageTitle>
 
@@ -25,6 +36,11 @@
         <div class="alert alert-danger rounded-4 shadow-sm p-4">
             <h4 class="fw-bold mb-1">Acceso denegado</h4>
             <p class="mb-0">Solo perfiles de calidad, dirección o administración pueden gestionar mejora continua ISO 15189.</p>
+            @if (canAccessOwnImpartiality)
+            {
+                <p class="mt-3 mb-2">Puede acceder a sus declaraciones de imparcialidad con sus permisos habituales, sin acceder a la gestión general de calidad.</p>
+                <a class="btn btn-outline-primary" href="/improvement/impartiality">Abrir Imparcialidad</a>
+            }
         </div>
     }
     else
@@ -33,6 +49,7 @@
             <div>
                 <h2 class="fw-bold text-dark mb-1"><i class="bi bi-clipboard2-check text-primary me-2"></i>Mejora Continua ISO</h2>
                 <p class="text-muted mb-0">Riesgos, auditorías internas, revisión por dirección y evaluación de proveedores.</p>
+                <a class="btn btn-outline-primary btn-sm mt-2" href="/secondary-use">Ética y uso secundario de muestras/datos</a>
             </div>
         </div>
 
@@ -44,7 +61,7 @@
         {
             <div class="alert alert-danger py-2 small">@errorMessage</div>
         }
-        @if (canApproveImprovement)
+        @if (canApproveImprovement && activeTab != "processes" && activeTab != "impartiality")
         {
             <div class="improvement-approval row mb-4">
                 <div class="col-lg-5">
@@ -55,35 +72,38 @@
         }
 
         <ul class="nav nav-tabs custom-tabs improvement-tabs mb-4 border-bottom-0">
-            <li class="nav-item"><button class="nav-link @(activeTab == "risks" ? "active" : "")" @onclick='() => activeTab = "risks"'><i class="bi bi-exclamation-diamond me-2"></i>Riesgos</button></li>
+            <li class="nav-item"><button class="nav-link @(activeTab == "processes" ? "active" : "")" @onclick='() => activeTab = "processes"'><i class="bi bi-diagram-3 me-2"></i>Mapa de procesos</button></li>
+            <li class="nav-item"><a class="nav-link" href="/improvement/amfe"><i class="bi bi-exclamation-diamond me-2"></i>Riesgos AMFE y oportunidades</a></li>
             <li class="nav-item"><button class="nav-link @(activeTab == "audits" ? "active" : "")" @onclick='() => activeTab = "audits"'><i class="bi bi-clipboard-check me-2"></i>Auditorías internas</button></li>
             <li class="nav-item"><button class="nav-link @(activeTab == "reviews" ? "active" : "")" @onclick='() => activeTab = "reviews"'><i class="bi bi-people me-2"></i>Revisión dirección</button></li>
             <li class="nav-item"><button class="nav-link @(activeTab == "indicators" ? "active" : "")" @onclick='() => activeTab = "indicators"'><i class="bi bi-graph-up-arrow me-2"></i>Indicadores</button></li>
-            <li class="nav-item"><button class="nav-link @(activeTab == "suppliers" ? "active" : "")" @onclick='() => activeTab = "suppliers"'><i class="bi bi-truck me-2"></i>Proveedores</button></li>
+            <li class="nav-item"><a class="nav-link" href="/improvement/suppliers"><i class="bi bi-truck me-2"></i>Proveedores</a></li>
             <li class="nav-item"><button class="nav-link @(activeTab == "control" ? "active" : "")" @onclick='() => activeTab = "control"'><i class="bi bi-sliders me-2"></i>Control ISO</button></li>
             <li class="nav-item"><button class="nav-link @(activeTab == "impartiality" ? "active" : "")" @onclick='() => activeTab = "impartiality"'><i class="bi bi-shield-check me-2"></i>Imparcialidad</button></li>
         </ul>
 
+        @if (activeTab == "processes")
+        {
+            <ProcessMaps />
+        }
+
         @if (activeTab == "impartiality")
         {
-            <section class="row g-4">
-                <div class="col-lg-5"><div class="improvement-form"><h5 class="fw-bold mb-3">Declaración de imparcialidad</h5>
-                    <input class="form-control mb-2" placeholder="Persona que declara" @bind="impartialityModel.DeclarantName" />
-                    <input class="form-control mb-2" placeholder="Ámbito o actividad afectada" @bind="impartialityModel.Scope" />
-                    <textarea class="form-control mb-2" rows="3" placeholder="Conflicto o riesgo identificado" @bind="impartialityModel.Description"></textarea>
-                    <textarea class="form-control mb-2" rows="2" placeholder="Medida de mitigación" @bind="impartialityModel.Mitigation"></textarea>
-                    <button class="btn btn-primary" @onclick="SaveImpartiality">Registrar declaración</button>
-                </div></div>
-                <div class="col-lg-7"><div class="improvement-card"><h5 class="fw-bold mb-3">Registro y revisión</h5><table class="table table-sm"><thead><tr><th>Fecha</th><th>Declarante</th><th>Ámbito</th><th>Estado</th><th></th></tr></thead><tbody>@foreach (var item in impartialityDeclarations) { <tr><td>@item.DeclaredAt.ToLocalTime().ToString("d")</td><td>@item.DeclarantName</td><td>@item.Scope</td><td>@item.Status</td><td>@if (item.Status == ImpartialityStatus.DECLARED) { <button class="btn btn-sm btn-outline-success" @onclick="() => ReviewImpartiality(item)">Revisar</button> }</td></tr> }</tbody></table></div></div>
-            </section>
+            <Impartiality />
         }
 
         @if (activeTab == "risks")
         {
+            <div class="alert alert-info">
+                <a class="btn btn-primary me-3" href="/improvement/amfe">Abrir matriz AMFE y oportunidades</a>
+                Los riesgos se gestionan en el maestro AMFE. Los registros P×I anteriores, si existen, se conservan aparte sin conversión automática.
+            </div>
+            @if (risks.Count > 0)
+            {
             <section class="row g-4">
                 <div class="col-lg-4">
                     <div class="improvement-form">
-                        <h5 class="fw-bold mb-3">Nuevo riesgo</h5>
+                        <h5 class="fw-bold mb-3">Registro anterior P×I (no AMFE)</h5>
                         <label class="form-label small fw-semibold text-secondary mb-1">Título del riesgo</label>
                         <input class="form-control mb-2" placeholder="Título" @bind="riskModel.Title" />
                         <label class="form-label small fw-semibold text-secondary mb-1">Descripción</label>
@@ -151,6 +171,7 @@
                     </div>
                 </div>
                 <div class="col-lg-8">
+                    @if (canPrintIndicators) { <button class="btn btn-outline-primary mb-3" disabled="@riskPdfBusy" @onclick="ExportRiskMatrixReport">PDF de la matriz completa</button> }
                     <TableCard Title="Matriz de riesgos">
                         <thead><tr><th>Riesgo</th><th>Categoría</th><th>Score</th><th>Residual</th><th>Responsable</th><th>Plazo</th><th>Estado</th><th>Evidencia/Aprobación</th><th>Acción/Eficacia</th><th>Actualizar</th></tr></thead>
                         <tbody>
@@ -191,6 +212,7 @@
                                     <div class="d-flex gap-2">
                                         <button class="btn btn-sm btn-outline-primary" @onclick="() => EditRisk(r)">Editar</button>
                                         <button class="btn btn-sm btn-outline-success" @onclick="() => ApproveRisk(r)">Aprobar</button>
+                                        @if (canPrintIndicators) { <button class="btn btn-sm btn-outline-dark" disabled="@riskPdfBusy" @onclick="() => DownloadRiskPdf(r.Id)">Ficha PDF</button> }
                                         <button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("Risk", r.Id, r.Title)'>Historial</button>
                                         <select class="form-select form-select-sm" value="@r.Status" @onchange="e => UpdateRiskStatus(r, e.Value?.ToString())">
                                             @foreach (var v in Enum.GetValues<RiskStatus>()) { <option value="@v">@GetRiskStatusLabel(v)</option> }
@@ -203,6 +225,7 @@
                     </TableCard>
                 </div>
             </section>
+            }
         }
 
         @if (activeTab == "audits")
@@ -285,10 +308,18 @@
                     </div>
                 </div>
                 <div class="col-lg-8">
+                    <div class="card p-3 mb-3">
+                        <label class="form-label" for="audit-program-year">Año de programa guardado (no año de la fecha programada)</label>
+                        <select id="audit-program-year" class="form-select" @bind="internalAuditProgramYear">
+                            <option value="">Todos los años, incluidos no informados</option>
+                            @foreach (var year in audits.Select(a => a.ProgramYear).Where(y => y >= 1 && y <= 9999).Distinct().OrderBy(y => y)) { <option value="@year">@year</option> }
+                        </select>
+                        @if (canPrintIndicators) { <button class="btn btn-outline-primary mt-2" disabled="@internalAuditPdfBusy" @onclick="ExportAnnualAuditProgramReport">PDF del programa seleccionado</button> }
+                    </div>
                     <TableCard Title="Programa anual de auditorías">
                         <thead><tr><th>Año/Fecha</th><th>Título</th><th>Alcance</th><th>Auditor</th><th>Evidencia/Aprobación</th><th>Estado</th><th>Actualizar</th></tr></thead>
                         <tbody>
-                        @foreach (var a in audits)
+                        @foreach (var a in VisibleInternalAudits)
                         {
                             <tr>
                                 <td>@a.ProgramYear<br /><small>@a.ScheduledDate.ToString("dd/MM/yyyy")</small></td>
@@ -318,7 +349,7 @@
                                     <div class="d-flex flex-wrap gap-2">
                                         <button class="btn btn-sm btn-outline-primary" @onclick="() => EditAudit(a)">Editar</button>
                                         <button class="btn btn-sm btn-outline-success" @onclick="() => ApproveAudit(a)">Aprobar</button>
-                                        <button class="btn btn-sm btn-outline-dark" @onclick="() => ExportAuditReport(a)">Informe</button>
+                                        @if (canPrintIndicators) { <button class="btn btn-sm btn-outline-dark" disabled="@internalAuditPdfBusy" @onclick="() => ExportAuditReport(a)">Expediente PDF</button> }
                                         <button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("AuditPlan", a.Id, a.Title)'>Historial</button>
                                         <select class="form-select form-select-sm" value="@a.Status" @onchange="e => UpdateAuditStatus(a, e.Value?.ToString())">
                                             @foreach (var v in Enum.GetValues<AuditStatus>()) { <option value="@v">@GetAuditStatusLabel(v)</option> }
@@ -334,7 +365,7 @@
                         <TableCard Title="Hallazgos de auditoría">
                             <thead><tr><th>Auditoría</th><th>Tipo</th><th>ISO</th><th>Descripción</th><th>Evidencia</th><th>NC vinculada</th><th>Seguimiento</th><th>Acción</th></tr></thead>
                             <tbody>
-                            @foreach (var f in auditFindings)
+                            @foreach (var f in VisibleInternalAuditFindings)
                             {
                                 <tr>
                                     <td>@GetAuditTitle(f.AuditPlanId)</td>
@@ -360,6 +391,7 @@
                                     <td>
                                         <div class="d-flex flex-wrap gap-2">
                                             <button class="btn btn-sm btn-outline-primary" @onclick="() => EditAuditFinding(f)">Editar</button>
+                                            @if (canPrintIndicators) { <button class="btn btn-sm btn-outline-dark" disabled="@internalAuditPdfBusy" @onclick="() => DownloadInternalAuditPdf(new(InternalAuditPdfKind.FINDING, f.AuditPlanId, f.Id))">Hallazgo PDF</button> }
                                             <button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("AuditFinding", f.Id, f.Description)'>Historial</button>
                                             @if (IsNonconformityFinding(f.Type) && !f.RelatedNCId.HasValue)
                                             {
@@ -432,8 +464,10 @@
                         <TableCard Title="Entradas ISO para revisión">
                             <thead><tr><th>Entrada</th><th>Situación actual</th></tr></thead>
                             <tbody>
-                                <tr><td>Riesgos activos</td><td><span class="badge bg-secondary">@activeRiskCount</span></td></tr>
-                                <tr><td>Riesgos altos o críticos</td><td><span class="badge @GetWarningBadgeClass(highRiskCount)">@highRiskCount</span></td></tr>
+                                <tr><td>Riesgos históricos P×I activos (no AMFE)</td><td><span class="badge bg-secondary">@activeRiskCount</span></td></tr>
+                                <tr><td>Histórico P×I alto/crítico</td><td><span class="badge @GetWarningBadgeClass(highRiskCount)">@highRiskCount</span></td></tr>
+                                <tr><td>AMFE aprobados/aceptados · altos o críticos vigentes</td><td>@amfeApprovedCount · @amfeHighCount</td></tr>
+                                <tr><td>AMFE pendientes de aprobación</td><td>@amfeDraftCount</td></tr>
                                 <tr><td>Acciones de riesgo vencidas</td><td><span class="badge @GetWarningBadgeClass(overdueRiskActionCount)">@overdueRiskActionCount</span></td></tr>
                                 <tr><td>No conformidades abiertas</td><td><span class="badge @GetWarningBadgeClass(openNcCount)">@openNcCount</span></td></tr>
                                 <tr><td>Reclamaciones abiertas</td><td><span class="badge @GetWarningBadgeClass(openComplaintCount)">@openComplaintCount</span></td></tr>
@@ -452,12 +486,13 @@
                             </tbody>
                         </TableCard>
                     </div>
+                    @if (canPrintIndicators) { <button class="btn btn-outline-primary mb-3" disabled="@managementReviewPdfBusy" @onclick="() => DownloadManagementReviewPdf(null)">PDF del listado de revisiones</button> }
                     <TableCard Title="Revisiones por dirección">
                         <thead><tr><th>Fecha</th><th>Participantes</th><th>Resumen</th><th>Decisiones</th><th>Acciones</th><th>Responsable/Plazo</th><th>Seguimiento</th></tr></thead>
                         <tbody>
                         @foreach (var r in reviews)
                         {
-                            <tr><td>@r.ReviewDate.ToString("dd/MM/yyyy")</td><td>@r.Participants</td><td>@r.Summary</td><td>@r.Decisions</td><td>@r.Actions</td><td>@r.ActionOwner @(r.ActionDueDate.HasValue ? $"({r.ActionDueDate.Value:dd/MM/yyyy})" : "")<div><small>@GetDocumentLabel(r.MinutesDocumentId)</small></div><span class="badge @(r.ApprovedAt.HasValue ? "bg-success" : "bg-secondary")">@(r.ApprovedAt.HasValue ? $"Aprobada {r.ApprovedAt.Value:dd/MM/yyyy}" : "Sin aprobación")</span></td><td><span class="badge @GetReviewActionBadgeClass(r) me-2">@GetReviewActionStatusLabel(r)</span><div class="d-flex flex-wrap gap-2 mt-1"><button class="btn btn-sm btn-outline-primary" @onclick="() => EditReview(r)">Editar</button><button class="btn btn-sm btn-outline-success" @onclick="() => ApproveReview(r)">Aprobar</button><button class="btn btn-sm btn-outline-dark" @onclick="() => ExportReviewReport(r)">Acta</button><button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("ManagementReview", r.Id, r.ReviewDate.ToString("dd/MM/yyyy"))'>Historial</button></div></td></tr>
+                            <tr><td>@r.ReviewDate.ToString("dd/MM/yyyy")</td><td>@r.Participants</td><td>@r.Summary</td><td>@r.Decisions</td><td>@r.Actions</td><td>@r.ActionOwner @(r.ActionDueDate.HasValue ? $"({r.ActionDueDate.Value:dd/MM/yyyy})" : "")<div><small>@GetDocumentLabel(r.MinutesDocumentId)</small></div><span class="badge @(r.ApprovedAt.HasValue ? "bg-success" : "bg-secondary")">@(r.ApprovedAt.HasValue ? $"Aprobada {r.ApprovedAt.Value:dd/MM/yyyy}" : "Sin aprobación")</span></td><td><span class="badge @GetReviewActionBadgeClass(r) me-2">@GetReviewActionStatusLabel(r)</span><div class="d-flex flex-wrap gap-2 mt-1"><button class="btn btn-sm btn-outline-primary" @onclick="() => EditReview(r)">Editar</button><button class="btn btn-sm btn-outline-success" @onclick="() => ApproveReview(r)">Aprobar</button>@if (canPrintIndicators) { <button class="btn btn-sm btn-outline-dark" disabled="@managementReviewPdfBusy" @onclick="() => ExportReviewReport(r)">Acta PDF</button> }<button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("ManagementReview", r.Id, r.ReviewDate.ToString("dd/MM/yyyy"))'>Historial</button></div></td></tr>
                         }
                         </tbody>
                     </TableCard>
@@ -467,6 +502,10 @@
 
         @if (activeTab == "indicators")
         {
+            <div class="alert alert-info"><a href="/improvement/operational-metrics">Resumen automático IQC/EQA por año y PDF con trazabilidad</a>. Consulta operativa separada de los indicadores manuales aprobados.</div>
+            <p><a href="/improvement/indicator-concordance">Concordancia con los PNT: I-01 a I-12, datos disponibles y brechas pendientes</a>. Base de diseño IND-CIT-EVAL-001 v2.1, pendiente de aprobación.</p>
+            <p><a href="/iqc/sessions">I-04: jornadas IQC programadas por citómetro</a>. Registro local y cálculo provisional, sujeto a validación de cobertura y configuración.</p>
+            <p><a href="/eqa/indicators">I-05: rondas por recepción y conciliación de cobertura de métodos</a>. Componentes separados, sin cierre institucional automático.</p>
             <section class="row g-4">
                 <div class="col-lg-4">
                     <div class="improvement-form">
@@ -528,10 +567,19 @@
                     </div>
                 </div>
                 <div class="col-lg-8">
+                    <div class="card p-3 mb-3">
+                        <label class="form-label" for="indicator-search">Buscar indicador por nombre, área o periodo</label>
+                        <input id="indicator-search" class="form-control mb-2" maxlength="500" @bind="indicatorSearch" @bind:event="oninput" />
+                        <div class="row g-2">
+                            <div class="col"><label class="form-label" for="indicator-period">Periodo registrado</label><select id="indicator-period" class="form-select" @bind="indicatorPeriod"><option value="">Todos</option>@foreach (var period in qualityIndicators.Select(i => i.Period).Where(p => !string.IsNullOrEmpty(p)).Distinct().OrderBy(p => p)) { <option value="@period">@period</option> }</select></div>
+                            <div class="col"><label class="form-label" for="indicator-target">Cumplimiento almacenado</label><select id="indicator-target" class="form-select" @bind="indicatorTargetFilter"><option value="all">Todos</option><option value="met">Cumple declarado</option><option value="notmet">No cumple declarado</option></select></div>
+                        </div>
+                        <div class="mt-2">@FilteredQualityIndicators.Count registros. @if (canPrintIndicators) { <button class="btn btn-outline-primary ms-2" disabled="@indicatorPdfBusy" @onclick="ExportFilteredIndicatorPdf">PDF del listado filtrado</button> }</div>
+                    </div>
                     <TableCard Title="Indicadores de calidad">
                         <thead><tr><th>Periodo</th><th>Indicador</th><th>Área</th><th>Objetivo</th><th>Resultado</th><th>Tendencia</th><th>Análisis / Acción</th><th>Evidencia/Aprobación</th><th>Seguimiento</th></tr></thead>
                         <tbody>
-                        @foreach (var i in qualityIndicators)
+                        @foreach (var i in FilteredQualityIndicators)
                         {
                             <tr>
                                 <td>@i.Period</td>
@@ -552,123 +600,7 @@
                                     }
                                 </td>
                                 <td><small>@GetDocumentLabel(i.EvidenceDocumentId)</small><br /><span class="badge @(i.ApprovedAt.HasValue ? "bg-success" : "bg-secondary")">@(i.ApprovedAt.HasValue ? $"Aprobado {i.ApprovedAt.Value:dd/MM/yyyy}" : "Sin aprobación")</span></td>
-                                <td><span class="badge @GetIndicatorActionBadgeClass(i) me-2">@GetIndicatorActionStatusLabel(i)</span><div class="d-flex flex-wrap gap-2 mt-1"><button class="btn btn-sm btn-outline-primary" @onclick="() => EditIndicator(i)">Editar</button><button class="btn btn-sm btn-outline-success" @onclick="() => ApproveIndicator(i)">Aprobar</button><button class="btn btn-sm btn-outline-dark" @onclick="() => ExportIndicatorReport(i)">Informe</button><button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("QualityIndicator", i.Id, $"{i.Name} {i.Period}")'>Historial</button></div></td>
-                            </tr>
-                        }
-                        </tbody>
-                    </TableCard>
-                </div>
-            </section>
-        }
-
-        @if (activeTab == "suppliers")
-        {
-            <section class="row g-4">
-                <div class="col-lg-4">
-                    <div class="improvement-form">
-                        <h5 class="fw-bold mb-3">Evaluar proveedor</h5>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Proveedor</label>
-                        <select class="form-select mb-2" @bind="supplierEvalModel.SupplierId">
-                            <option value="@Guid.Empty">Seleccione proveedor</option>
-                            @foreach (var s in suppliers) { <option value="@s.Id">@s.Name</option> }
-                        </select>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Periodo evaluado</label>
-                        <input class="form-control mb-2" placeholder="Periodo evaluado" @bind="supplierEvalModel.EvaluatedPeriod" />
-                        <label class="form-label small fw-semibold text-secondary mb-1">Alcance / producto o servicio evaluado</label>
-                        <input class="form-control mb-2" placeholder="Alcance/producto o servicio evaluado" @bind="supplierEvalModel.Scope" />
-                        <label class="form-label small fw-semibold text-secondary mb-1">Evaluador</label>
-                        <input class="form-control mb-2" placeholder="Evaluador" @bind="supplierEvalModel.EvaluatorName" />
-                        <label class="form-label small fw-semibold text-secondary mb-1">Criticidad</label>
-                        <select class="form-select mb-2" @bind="supplierEvalModel.Criticality">
-                            <option>Baja</option>
-                            <option>Media</option>
-                            <option>Alta</option>
-                            <option>Crítica</option>
-                        </select>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Fecha de evaluación</label>
-                        <input type="date" class="form-control mb-2" @bind="supplierEvalModel.EvaluationDate" />
-                        <div class="row g-2 mb-2">
-                            <div class="col">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Plazos</label>
-                                <input type="number" min="1" max="5" class="form-control" @bind="supplierEvalModel.ScorePlazos" />
-                            </div>
-                            <div class="col">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Calidad</label>
-                                <input type="number" min="1" max="5" class="form-control" @bind="supplierEvalModel.ScoreCalidad" />
-                            </div>
-                            <div class="col">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Servicio</label>
-                                <input type="number" min="1" max="5" class="form-control" @bind="supplierEvalModel.ScoreServicio" />
-                            </div>
-                            <div class="col">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Incidencias</label>
-                                <input type="number" min="1" max="5" class="form-control" @bind="supplierEvalModel.ScoreIncidencias" />
-                            </div>
-                        </div>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Decisión</label>
-                        <select class="form-select mb-2" @bind="supplierEvalModel.Decision">
-                            <option>Aprobado</option>
-                            <option>Aprobado con restricciones</option>
-                            <option>Reevaluar</option>
-                            <option>No aprobado</option>
-                        </select>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Acciones derivadas</label>
-                        <textarea class="form-control mb-2" rows="2" placeholder="Acciones derivadas si hay restricciones/no aprobación" @bind="supplierEvalModel.CorrectiveActions"></textarea>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Próxima evaluación</label>
-                        <input type="date" class="form-control mb-2" @bind="supplierEvalModel.NextEvaluationDate" />
-                        <label class="form-label small fw-semibold text-secondary mb-1">Observaciones</label>
-                        <textarea class="form-control mb-2" rows="2" placeholder="Observaciones" @bind="supplierEvalModel.Observations"></textarea>
-                        <label class="form-label small fw-semibold text-secondary mb-1">Evidencia documental vinculada</label>
-                        <select class="form-select mb-3" value="@GetNullableGuidValue(supplierEvalModel.EvidenceDocumentId)" @onchange="e => supplierEvalModel.EvidenceDocumentId = ParseNullableGuid(e.Value?.ToString())">
-                            <option value="">Sin documento vinculado</option>
-                            @foreach (var d in evidenceDocuments) { <option value="@d.Id">@GetDocumentLabel(d)</option> }
-                        </select>
-                        <button class="btn btn-primary w-100" @onclick="SaveSupplierEvaluation" disabled="@(supplierEvalModel.SupplierId == Guid.Empty)">@(supplierEvalModel.Id == Guid.Empty ? "Registrar evaluación" : "Actualizar evaluación")</button>
-                        @if (supplierEvalModel.Id != Guid.Empty)
-                        {
-                            <button class="btn btn-outline-secondary w-100 mt-2" @onclick="CancelSupplierEvaluationEdit">Cancelar edicion</button>
-                        }
-                    </div>
-                </div>
-                <div class="col-lg-8">
-                    <div class="mb-4">
-                        <TableCard Title="Seguimiento de proveedores">
-                            <thead><tr><th>Proveedor</th><th>Tipo</th><th>Estado actual</th><th>Ultima evaluacion</th><th>Proxima evaluacion</th><th>Seguimiento</th></tr></thead>
-                            <tbody>
-                            @foreach (var supplier in suppliers)
-                            {
-                                <tr>
-                                    <td>@supplier.Name</td>
-                                    <td>@GetSupplierTypeLabel(supplier.Type)</td>
-                                    <td><span class="badge @GetSupplierStatusBadgeClass(supplier.QualityStatus)">@GetSupplierQualityStatusLabel(supplier.QualityStatus)</span></td>
-                                    <td>@(supplier.LastEvaluationDate?.ToString("dd/MM/yyyy") ?? "-")</td>
-                                    <td>@(supplier.NextEvaluationDate?.ToString("dd/MM/yyyy") ?? "-")</td>
-                                    <td><span class="badge @GetSupplierMonitoringBadgeClass(supplier)">@GetSupplierMonitoringLabel(supplier)</span></td>
-                                </tr>
-                            }
-                            </tbody>
-                        </TableCard>
-                    </div>
-                    <TableCard Title="Evaluaciones de proveedores">
-                        <thead><tr><th>Fecha</th><th>Proveedor</th><th>Periodo</th><th>Criticidad</th><th>Media</th><th>Decisión</th><th>Próxima</th><th>Acción</th></tr></thead>
-                        <tbody>
-                        @foreach (var e in supplierEvaluations)
-                        {
-                            <tr>
-                                <td>@e.EvaluationDate.ToString("dd/MM/yyyy")</td>
-                                <td>@e.Supplier?.Name</td>
-                                <td>@e.EvaluatedPeriod</td>
-                                <td>@e.Criticality</td>
-                                <td>@e.AverageScore.ToString("N1")</td>
-                                <td><span class="badge @GetSupplierDecisionBadgeClass(e.Decision)">@e.Decision</span></td>
-                                <td>@(e.NextEvaluationDate?.ToString("dd/MM/yyyy") ?? "-")</td>
-                                <td>
-                                    <div><small>@GetDocumentLabel(e.EvidenceDocumentId)</small></div>
-                                    <div class="d-flex flex-wrap gap-2 mt-1">
-                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => EditSupplierEvaluation(e)">Editar</button>
-                                        <button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("SupplierEvaluation", e.Id, e.Supplier?.Name ?? "Proveedor")'>Historial</button>
-                                    </div>
-                                </td>
+                                <td><span class="badge @GetIndicatorActionBadgeClass(i) me-2">@GetIndicatorActionStatusLabel(i)</span><div class="d-flex flex-wrap gap-2 mt-1"><button class="btn btn-sm btn-outline-primary" @onclick="() => EditIndicator(i)">Editar</button><button class="btn btn-sm btn-outline-success" @onclick="() => ApproveIndicator(i)">Aprobar</button>@if (canPrintIndicators) { <button class="btn btn-sm btn-outline-dark" disabled="@indicatorPdfBusy" @onclick="() => ExportIndicatorReport(i)">Informe PDF</button> }<button class="btn btn-sm btn-outline-secondary" @onclick='() => ShowHistory("QualityIndicator", i.Id, $"{i.Name} {i.Period}")'>Historial</button></div></td>
                             </tr>
                         }
                         </tbody>
@@ -682,7 +614,8 @@
             <section class="row g-4">
                 <div class="col-lg-5">
                     <div class="improvement-form">
-                        <h5 class="fw-bold mb-3">Matriz de riesgos configurable</h5>
+                        <h5 class="fw-bold mb-3">Configuración anterior P×I (no AMFE)</h5>
+                        <a class="btn btn-outline-primary mb-2" href="/improvement/amfe">Configurar metodología AMFE</a>
                         <p class="small text-muted">El score se calcula como probabilidad x impacto. Estos umbrales definen la clasificación y pueden adaptarse al criterio del laboratorio.</p>
                         <div class="row g-2 mb-2">
                             <div class="col">
@@ -716,10 +649,11 @@
                     <div class="p-3 border rounded-3 bg-white mb-4">
                         <h5 class="fw-bold mb-3">Informes exportables</h5>
                         <div class="d-flex flex-wrap gap-2">
-                            <button class="btn btn-outline-dark" @onclick="ExportRiskMatrixReport">Matriz de riesgos</button>
-                            <button class="btn btn-outline-dark" @onclick="ExportAnnualAuditProgramReport">Plan anual auditorías</button>
-                            <button class="btn btn-outline-dark" @onclick="ExportSupplierEvaluationReport">Evaluación proveedores</button>
-                            <button class="btn btn-outline-dark" @onclick="ExportIndicatorSummaryReport">Indicadores</button>
+                            @if (canPrintIndicators && risks.Count > 0) { <button class="btn btn-outline-dark" disabled="@riskPdfBusy" @onclick="ExportRiskMatrixReport">Histórico P×I (PDF)</button> }
+                            <a class="btn btn-outline-primary" href="/improvement/amfe">Maestro AMFE: matriz, PDF y CSV</a>
+                            @if (canPrintIndicators) { <button class="btn btn-outline-dark" disabled="@internalAuditPdfBusy" @onclick="ExportAnnualAuditProgramReport">Programa auditorías PDF · @(internalAuditProgramYear?.ToString() ?? "Todos los años")</button> }
+                            <a class="btn btn-outline-dark" href="/improvement/suppliers">Evaluación de proveedores</a>
+                            @if (canPrintIndicators) { <button class="btn btn-outline-dark" disabled="@indicatorPdfBusy" @onclick="ExportIndicatorSummaryReport">Todos los indicadores (PDF)</button> }
                         </div>
                         @if (!string.IsNullOrWhiteSpace(lastExportUrl))
                         {
@@ -760,6 +694,7 @@
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
 
     private bool isAuthorized;
+    private bool canAccessOwnImpartiality;
     private bool isAdmin;
     private bool canApproveImprovement;
     private string activeTab = "risks";
@@ -773,19 +708,36 @@
     private string currentUserName = "Sistema";
 
     private List<Risk> risks = new();
-    private List<ImpartialityDeclaration> impartialityDeclarations = new();
     private List<AuditPlan> audits = new();
     private List<AuditFinding> auditFindings = new();
+    private int? internalAuditProgramYear;
+    private bool internalAuditPdfBusy;
+    private List<AuditPlan> VisibleInternalAudits => InternalAuditPdfExportService.SelectProgram(audits, internalAuditProgramYear);
+    private IEnumerable<AuditFinding> VisibleInternalAuditFindings
+    {
+        get
+        {
+            if (!internalAuditProgramYear.HasValue) return auditFindings;
+            var ids = VisibleInternalAudits.Select(a => a.Id).ToHashSet();
+            return auditFindings.Where(f => ids.Contains(f.AuditPlanId));
+        }
+    }
     private List<ManagementReview> reviews = new();
+    private bool managementReviewPdfBusy;
     private List<QualityIndicator> qualityIndicators = new();
+    private bool canPrintIndicators, indicatorPdfBusy;
+    private bool riskPdfBusy;
+    private string indicatorSearch = "", indicatorPeriod = "", indicatorTargetFilter = "all";
+    private IndicatorPdfRequest IndicatorFilters() => new(Search: indicatorSearch, Period: indicatorPeriod, TargetFilter: indicatorTargetFilter);
+    private List<QualityIndicator> FilteredQualityIndicators => IndicatorPdfExportService.Select(qualityIndicators, IndicatorFilters());
     private List<Supplier> suppliers = new();
-    private List<SupplierEvaluation> supplierEvaluations = new();
     private List<Document> evidenceDocuments = new();
     private List<AuditLog> visibleHistory = new();
     private RiskMatrixSettings riskMatrix = RiskMatrixSettings.Default();
 
     private int activeRiskCount;
     private int highRiskCount;
+    private int amfeApprovedCount, amfeHighCount, amfeDraftCount;
     private int openNcCount;
     private int openComplaintCount;
     private int openCapaCount;
@@ -808,12 +760,10 @@
     private int environmentalSensorNcCount;
 
     private Risk riskModel = NewRisk();
-    private ImpartialityDeclaration impartialityModel = new();
     private AuditPlan auditModel = NewAudit();
     private AuditFinding findingModel = NewFinding();
     private ManagementReview reviewModel = NewReview();
     private QualityIndicator indicatorModel = NewQualityIndicator();
-    private SupplierEvaluation supplierEvalModel = NewSupplierEvaluation();
 
     protected override async Task OnInitializedAsync()
     {
@@ -824,6 +774,9 @@
             if (Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
                 currentUserId = userId;
             var qualityPermissions = await PermissionService.GetPermissionsForUserAsync(user, "Quality");
+            var indicatorActor = await IndicatorAccess.GetAsync(user, "Quality");
+            canPrintIndicators = indicatorActor?.Permissions is { CanRead: true, CanPrint: true };
+            canAccessOwnImpartiality = (await PermissionService.GetPermissionsForUserAsync(user, "Impartiality")).CanRead;
             var hasQualityRole = qualityPermissions.CanRead;
             isAdmin = user.IsInRole("Administrador");
             canApproveImprovement = isAdmin || user.IsInRole("Director") || user.IsInRole("Responsable calidad") || qualityPermissions.CanApprove;
@@ -843,13 +796,11 @@
             .OrderByDescending(r => (int)r.Likelihood * (int)r.Impact)
             .ThenBy(r => r.Title)
             .ToListAsync();
-        impartialityDeclarations = await DbContext.ImpartialityDeclarations.OrderByDescending(d => d.DeclaredAt).ToListAsync();
         audits = await DbContext.AuditPlans.OrderByDescending(a => a.ScheduledDate).ToListAsync();
         auditFindings = await DbContext.AuditFindings.OrderBy(f => f.AuditPlanId).ThenBy(f => f.Type).ToListAsync();
         reviews = await DbContext.ManagementReviews.OrderByDescending(r => r.ReviewDate).ToListAsync();
         qualityIndicators = await DbContext.QualityIndicators.OrderByDescending(i => i.CreatedAt).ThenBy(i => i.Name).ToListAsync();
-        suppliers = await DbContext.Suppliers.OrderBy(s => s.Name).ToListAsync();
-        supplierEvaluations = await DbContext.SupplierEvaluations.Include(e => e.Supplier).OrderByDescending(e => e.EvaluationDate).ToListAsync();
+        suppliers = (await InventoryService.GetSuppliersAsync()).ToList();
         evidenceDocuments = await DbContext.Documents
             .AsNoTracking()
             .Where(d => !d.IsDeleted)
@@ -861,6 +812,21 @@
         var today = DateTime.Today;
         activeRiskCount = risks.Count(r => r.Status == RiskStatus.ACTIVE);
         highRiskCount = risks.Count(r => r.Status == RiskStatus.ACTIVE && IsHighOrCriticalRisk(r.RiskScore));
+        if (AuthStateTask != null)
+        {
+            var amfe = await AmfeRecords.ReadAsync((await AuthStateTask).User);
+            var cards = amfe.Cases.Where(c => c.Form.Risk != null && c.Form.State != AmfeState.Retired).ToList();
+            amfeDraftCount = cards.Count(c => c.Form.State is AmfeState.Draft or AmfeState.Reviewed);
+            var approved = cards.Where(c => c.Form.State is AmfeState.Approved or AmfeState.Accepted).ToList();
+            amfeApprovedCount = approved.Count;
+            amfeHighCount = approved.Count(c =>
+            {
+                var method = amfe.Methods.SingleOrDefault(m => m.Id == c.Form.Risk!.MethodRevisionId);
+                if (method == null) return false;
+                var stage = c.Form.State == AmfeState.Accepted ? AmfeStage.ObservedResidual : AmfeStage.Initial;
+                return AmfeCalculator.Rate(method.Rules, c.Form.Risk!, stage, c.Form.ResidualClinicalOverrideCleared).Level >= AmfeLevel.High;
+            });
+        }
         openNcCount = await DbContext.Nonconformities.CountAsync(nc => !nc.IsDeleted && nc.Status != NCStatus.CLOSED);
         openComplaintCount = await DbContext.Complaints.CountAsync(c => !c.IsDeleted && c.Status != ComplaintStatus.CLOSED);
         openCapaCount = await DbContext.CapaActions.CountAsync(ca => !ca.IsDeleted && ca.Status != CAPAStatus.DONE && ca.Status != CAPAStatus.VERIFIED && ca.Status != CAPAStatus.CANCELLED);
@@ -871,7 +837,7 @@
         indicatorOutOfTargetCount = qualityIndicators.Count(i => !i.MeetsTarget);
         plannedOrInProgressAuditCount = audits.Count(a => a.Status is AuditStatus.PLANNED or AuditStatus.IN_PROGRESS);
         pendingAuditNcFindingCount = auditFindings.Count(f => IsNonconformityFinding(f.Type) && !f.RelatedNCId.HasValue);
-        failedSupplierEvaluationCount = supplierEvaluations.Count(e => SupplierNeedsManagementAttention(e));
+        failedSupplierEvaluationCount = suppliers.Count(s => s.QualityStatus == SupplierQualityStatus.NO_APTO);
         supplierAttentionCount = suppliers.Count(SupplierNeedsCurrentAttention);
         overdueSupplierReevaluationCount = suppliers.Count(SupplierReevaluationIsOverdue);
         overdueRiskActionCount = risks.Count(IsRiskActionOverdue);
@@ -883,41 +849,13 @@
         environmentalSensorNcCount = await DbContext.EnvironmentalReadings.CountAsync(r => r.SensorNotConnected);
     }
 
-    private async Task SaveImpartiality()
-    {
-        if (string.IsNullOrWhiteSpace(impartialityModel.DeclarantName) || string.IsNullOrWhiteSpace(impartialityModel.Scope) || string.IsNullOrWhiteSpace(impartialityModel.Description))
-        {
-            SetError("Indique declarante, ámbito y descripción del riesgo de imparcialidad.");
-            return;
-        }
-
-        impartialityModel.Id = Guid.NewGuid();
-        impartialityModel.DeclaredAt = DateTime.UtcNow;
-        DbContext.ImpartialityDeclarations.Add(impartialityModel);
-        AddAuditLog("CREATE", "ImpartialityDeclaration", impartialityModel.Id, $"Declaración de imparcialidad registrada: {impartialityModel.Scope}");
-        await SaveAndReload("Declaración de imparcialidad registrada.");
-        impartialityModel = new ImpartialityDeclaration();
-    }
-
-    private async Task ReviewImpartiality(ImpartialityDeclaration declaration)
-    {
-        if (!canApproveImprovement)
-        {
-            SetError("Solo Dirección, Calidad o Administración puede revisar declaraciones de imparcialidad.");
-            return;
-        }
-
-        declaration.ReviewerName = currentUserName;
-        declaration.ReviewedAt = DateTime.UtcNow;
-        declaration.NextReviewDate = DateTime.UtcNow.AddYears(1);
-        declaration.Status = ImpartialityStatus.MITIGATED;
-        declaration.Decision = "Revisada y mitigada; revisión periódica programada.";
-        AddAuditLog("REVIEW", "ImpartialityDeclaration", declaration.Id, $"Declaración revisada por {currentUserName}; próxima revisión {declaration.NextReviewDate:yyyy-MM-dd}");
-        await SaveAndReload("Declaración de imparcialidad revisada y seguimiento programado.");
-    }
-
     private async Task SaveRisk()
     {
+        if (riskModel.Id == Guid.Empty)
+        {
+            SetError("Los riesgos nuevos se registran en la matriz AMFE. Use el botón «Abrir matriz AMFE y oportunidades».");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(riskModel.Title)) return;
         if (riskModel.ResidualLikelihood.HasValue != riskModel.ResidualImpact.HasValue)
         {
@@ -1384,187 +1322,6 @@
         target.MinutesDocumentId = source.MinutesDocumentId;
     }
 
-    private async Task SaveSupplierEvaluation()
-    {
-        if (!ValidateSupplierEvaluation())
-        {
-            return;
-        }
-
-        supplierEvalModel.IsApproved = SupplierEvaluationIsApproved(supplierEvalModel);
-
-        if (supplierEvalModel.Id == Guid.Empty)
-        {
-            supplierEvalModel.Id = Guid.NewGuid();
-            supplierEvalModel.CreatedAt = DateTime.UtcNow;
-            DbContext.SupplierEvaluations.Add(supplierEvalModel);
-            await SyncSupplierFromLatestEvaluation(supplierEvalModel.SupplierId, supplierEvalModel);
-            AddAuditLog("CREATE", "SupplierEvaluation", supplierEvalModel.Id, $"Evaluación de proveedor registrada. Media: {supplierEvalModel.AverageScore:N1}");
-            await SaveAndReload("Evaluación de proveedor registrada.");
-        }
-        else
-        {
-            var existing = await DbContext.SupplierEvaluations.FindAsync(supplierEvalModel.Id);
-            if (existing == null)
-            {
-                SetError("No se encontro la evaluacion de proveedor que se intenta actualizar.");
-                return;
-            }
-
-            var previousSupplierId = existing.SupplierId;
-            CopySupplierEvaluationFields(supplierEvalModel, existing);
-            await SyncSupplierFromLatestEvaluation(existing.SupplierId, existing);
-            if (previousSupplierId != existing.SupplierId)
-            {
-                await SyncSupplierFromLatestEvaluation(previousSupplierId, existing);
-            }
-            AddAuditLog("EDIT", "SupplierEvaluation", existing.Id, $"Evaluación de proveedor actualizada. Media: {existing.AverageScore:N1}");
-            await SaveAndReload("Evaluación de proveedor actualizada.");
-        }
-
-        supplierEvalModel = NewSupplierEvaluation();
-    }
-
-    private bool ValidateSupplierEvaluation()
-    {
-        if (supplierEvalModel.SupplierId == Guid.Empty) return false;
-        ClampSupplierScores();
-        supplierEvalModel.EvaluatorUserId ??= currentUserId;
-        supplierEvalModel.EvaluatorName = string.IsNullOrWhiteSpace(supplierEvalModel.EvaluatorName) ? currentUserName : supplierEvalModel.EvaluatorName;
-        if (string.IsNullOrWhiteSpace(supplierEvalModel.EvaluatedPeriod) ||
-            string.IsNullOrWhiteSpace(supplierEvalModel.Scope) ||
-            string.IsNullOrWhiteSpace(supplierEvalModel.Criticality) ||
-            string.IsNullOrWhiteSpace(supplierEvalModel.EvaluatorName))
-        {
-            SetError("La evaluacion de proveedor debe incluir periodo, alcance, criticidad y evaluador.");
-            return false;
-        }
-
-        if (!supplierEvalModel.NextEvaluationDate.HasValue)
-        {
-            SetError("Toda evaluacion de proveedor debe incluir proxima fecha de evaluacion.");
-            return false;
-        }
-
-        if (supplierEvalModel.AverageScore < 3.5 &&
-            (supplierEvalModel.Decision == "Aprobado" || supplierEvalModel.Decision == "Aprobado con restricciones"))
-        {
-            SetError("Una evaluacion con media inferior a 3,5 no puede quedar como aprobada. Seleccione Reevaluar o No aprobado.");
-            return false;
-        }
-
-        if (supplierEvalModel.Decision == "Aprobado con restricciones" &&
-            string.IsNullOrWhiteSpace(supplierEvalModel.CorrectiveActions))
-        {
-            SetError("Un proveedor aprobado con restricciones debe incluir las restricciones o acciones derivadas.");
-            return false;
-        }
-
-        supplierEvalModel.IsApproved = SupplierEvaluationIsApproved(supplierEvalModel);
-        if (!supplierEvalModel.IsApproved && string.IsNullOrWhiteSpace(supplierEvalModel.CorrectiveActions))
-        {
-            SetError("Si el proveedor no queda aprobado debe registrar acciones derivadas.");
-            return false;
-        }
-
-        return true;
-    }
-
-    private void EditSupplierEvaluation(SupplierEvaluation evaluation)
-    {
-        supplierEvalModel = new SupplierEvaluation
-        {
-            Id = evaluation.Id,
-            SupplierId = evaluation.SupplierId,
-            EvaluationDate = evaluation.EvaluationDate,
-            EvaluatorUserId = evaluation.EvaluatorUserId,
-            EvaluatorName = evaluation.EvaluatorName,
-            EvaluatedPeriod = evaluation.EvaluatedPeriod,
-            Criticality = evaluation.Criticality,
-            Scope = evaluation.Scope,
-            ScorePlazos = evaluation.ScorePlazos,
-            ScoreCalidad = evaluation.ScoreCalidad,
-            ScoreServicio = evaluation.ScoreServicio,
-            ScoreIncidencias = evaluation.ScoreIncidencias,
-            IsApproved = evaluation.IsApproved,
-            Decision = evaluation.Decision,
-            CorrectiveActions = evaluation.CorrectiveActions,
-            NextEvaluationDate = evaluation.NextEvaluationDate,
-            Observations = evaluation.Observations,
-            EvidenceDocumentId = evaluation.EvidenceDocumentId,
-            AttachmentPath = evaluation.AttachmentPath,
-            CreatedAt = evaluation.CreatedAt
-        };
-        successMessage = null;
-        errorMessage = null;
-    }
-
-    private void CancelSupplierEvaluationEdit()
-    {
-        supplierEvalModel = NewSupplierEvaluation();
-        successMessage = null;
-        errorMessage = null;
-    }
-
-    private static void CopySupplierEvaluationFields(SupplierEvaluation source, SupplierEvaluation target)
-    {
-        target.SupplierId = source.SupplierId;
-        target.EvaluationDate = source.EvaluationDate;
-        target.EvaluatorUserId = source.EvaluatorUserId;
-        target.EvaluatorName = source.EvaluatorName;
-        target.EvaluatedPeriod = source.EvaluatedPeriod;
-        target.Criticality = source.Criticality;
-        target.Scope = source.Scope;
-        target.ScorePlazos = source.ScorePlazos;
-        target.ScoreCalidad = source.ScoreCalidad;
-        target.ScoreServicio = source.ScoreServicio;
-        target.ScoreIncidencias = source.ScoreIncidencias;
-        target.IsApproved = source.IsApproved;
-        target.Decision = source.Decision;
-        target.CorrectiveActions = source.CorrectiveActions;
-        target.NextEvaluationDate = source.NextEvaluationDate;
-        target.Observations = source.Observations;
-        target.EvidenceDocumentId = source.EvidenceDocumentId;
-        target.AttachmentPath = source.AttachmentPath;
-    }
-
-    private async Task SyncSupplierFromLatestEvaluation(Guid supplierId, SupplierEvaluation? pendingEvaluation = null)
-    {
-        var supplier = await DbContext.Suppliers.FirstOrDefaultAsync(s => s.Id == supplierId);
-        if (supplier == null) return;
-
-        var evaluations = await DbContext.SupplierEvaluations
-            .AsNoTracking()
-            .Where(e => e.SupplierId == supplierId)
-            .Where(e => pendingEvaluation == null || e.Id != pendingEvaluation.Id)
-            .OrderByDescending(e => e.EvaluationDate)
-            .ThenByDescending(e => e.CreatedAt)
-            .ToListAsync();
-        if (pendingEvaluation != null && pendingEvaluation.SupplierId == supplierId)
-        {
-            evaluations.Add(pendingEvaluation);
-        }
-
-        var latestEvaluation = evaluations
-            .OrderByDescending(e => e.EvaluationDate)
-            .ThenByDescending(e => e.CreatedAt)
-            .FirstOrDefault();
-
-        if (latestEvaluation == null)
-        {
-            supplier.LastEvaluationDate = null;
-            supplier.NextEvaluationDate = null;
-            supplier.QualityStatus = SupplierQualityStatus.PENDIENTE;
-            supplier.UpdatedAt = DateTime.UtcNow;
-            return;
-        }
-
-        supplier.LastEvaluationDate = latestEvaluation.EvaluationDate;
-        supplier.NextEvaluationDate = latestEvaluation.NextEvaluationDate;
-        supplier.QualityStatus = MapSupplierEvaluationToQualityStatus(latestEvaluation);
-        supplier.UpdatedAt = DateTime.UtcNow;
-    }
-
     private async Task SaveQualityIndicator()
     {
         if (string.IsNullOrWhiteSpace(indicatorModel.Name) || string.IsNullOrWhiteSpace(indicatorModel.Period))
@@ -1827,52 +1584,121 @@
 
     private async Task ExportRiskMatrixReport()
     {
-        var rows = risks.Select(r => $"<tr><td>{E(r.Title)}</td><td>{E(r.Category)}</td><td>{r.RiskScore} - {E(GetRiskScoreLevel(r.RiskScore))}</td><td>{(r.ResidualRiskScore.HasValue ? $"{r.ResidualRiskScore} - {E(GetRiskScoreLevel(r.ResidualRiskScore.Value))}" : "Pendiente")}</td><td>{E(GetRiskStatusLabel(r.Status))}</td><td>{E(r.Responsible)}</td><td>{r.DueDate:dd/MM/yyyy}</td><td>{E(GetRiskActionStatusLabel(r))}</td><td>{E(GetDocumentLabel(r.EvidenceDocumentId))}</td><td>{E(ApprovalText(r.ApprovedByName, r.ApprovedAt))}</td></tr>");
-        await WriteExport("Matriz de riesgos", "matriz-riesgos", BuildHtmlReport("Matriz de riesgos", RiskMatrixCriteriaHtml() + TableHtml("Riesgo|Categoria|Score|Residual|Estado|Responsable|Plazo|Accion/Eficacia|Evidencia|Aprobacion", rows)));
+        await DownloadRiskPdf(null);
+    }
+
+    private async Task DownloadRiskPdf(Guid? riskId)
+    {
+        if (riskPdfBusy || AuthStateTask == null) return;
+        riskPdfBusy = true; errorMessage = null;
+        try
+        {
+            var result = await RiskReports.ExportAsync((await AuthStateTask).User, riskId);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            lastExportUrl = null; lastExportWordUrl = null; lastExportTitle = null;
+            successMessage = "PDF de riesgos preparado para descarga, sin modificar valoraciones ni aprobaciones.";
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { SetError(ex.Message); }
+        catch (UnauthorizedAccessException) { SetError("No dispone de permisos vigentes de lectura e impresión o su cuenta no está disponible."); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al exportar riesgos", incident);
+            SetError($"No se pudo generar o descargar el PDF. Incidencia: {incident}.");
+        }
+        finally { riskPdfBusy = false; }
     }
 
     private async Task ExportAnnualAuditProgramReport()
     {
-        var rows = audits.Select(a => $"<tr><td>{a.ProgramYear}</td><td>{a.ScheduledDate:dd/MM/yyyy}</td><td>{E(a.Title)}</td><td>{E(a.Scope)}</td><td>{E(a.Criteria)}</td><td>{E(a.LeadAuditor)}</td><td>{E(a.InternalAuditors)}</td><td>{E(a.AuditorIndependenceStatement)}</td><td>{E(GetAuditStatusLabel(a.Status))}</td><td>{E(GetDocumentLabel(a.ReportDocumentId))}</td><td>{E(ApprovalText(a.ApprovedByName, a.ApprovedAt))}</td></tr>");
-        await WriteExport("Plan anual de auditorias", "plan-anual-auditorias", BuildHtmlReport("Plan anual de auditorias", TableHtml("Anio|Fecha|Titulo|Alcance|Criterios|Auditor lider|Equipo auditor|Independencia|Estado|Informe/evidencia|Aprobacion", rows)));
-    }
-
-    private async Task ExportSupplierEvaluationReport()
-    {
-        var rows = supplierEvaluations.Select(e => $"<tr><td>{e.EvaluationDate:dd/MM/yyyy}</td><td>{E(e.Supplier?.Name)}</td><td>{E(e.EvaluatedPeriod)}</td><td>{E(e.Criticality)}</td><td>{e.ScorePlazos}</td><td>{e.ScoreCalidad}</td><td>{e.ScoreServicio}</td><td>{e.ScoreIncidencias}</td><td>{e.AverageScore:N1}</td><td>{E(e.Decision)}</td><td>{e.NextEvaluationDate:dd/MM/yyyy}</td><td>{E(GetDocumentLabel(e.EvidenceDocumentId))}</td><td>{E(e.CorrectiveActions)}</td></tr>");
-        await WriteExport("Evaluacion de proveedores", "evaluacion-proveedores", BuildHtmlReport("Evaluacion de proveedores", TableHtml("Fecha|Proveedor|Periodo|Criticidad|Plazos|Calidad|Servicio|Incidencias|Media|Decision|Proxima evaluacion|Evidencia|Acciones", rows)));
+        await DownloadInternalAuditPdf(new(InternalAuditPdfKind.PROGRAM, ProgramYear: internalAuditProgramYear));
     }
 
     private async Task ExportIndicatorSummaryReport()
     {
-        var rows = qualityIndicators.Select(i => $"<tr><td>{E(i.Period)}</td><td>{E(i.Name)}</td><td>{E(i.Area)}</td><td>{i.TargetValue:N2} {E(i.Unit)}</td><td>{i.ActualValue:N2} {E(i.Unit)}</td><td>{E(i.Trend)}</td><td>{E(GetIndicatorActionStatusLabel(i))}</td><td>{i.DueDate:dd/MM/yyyy}</td><td>{E(GetDocumentLabel(i.EvidenceDocumentId))}</td><td>{E(ApprovalText(i.ApprovedByName, i.ApprovedAt))}</td></tr>");
-        await WriteExport("Indicadores de calidad", "indicadores-calidad", BuildHtmlReport("Indicadores de calidad", TableHtml("Periodo|Indicador|Area|Objetivo|Resultado|Tendencia|Seguimiento|Plazo|Evidencia|Aprobacion", rows)));
+        await DownloadIndicatorPdf(new());
     }
 
     private async Task ExportAuditReport(AuditPlan audit)
     {
-        var findings = auditFindings.Where(f => f.AuditPlanId == audit.Id).Select(f => $"<tr><td>{E(GetFindingTypeLabel(f.Type))}</td><td>{E(f.IsoRequirement)}</td><td>{E(f.Description)}</td><td>{E(GetAuditFindingStatusLabel(f))}</td></tr>");
-        var body = SectionHtml("Datos de auditoria", $"<p><b>Fecha:</b> {audit.ScheduledDate:dd/MM/yyyy}<br><b>Año:</b> {audit.ProgramYear}<br><b>Alcance:</b> {E(audit.Scope)}<br><b>Auditor lider:</b> {E(audit.LeadAuditor)}<br><b>Equipo auditor:</b> {E(audit.InternalAuditors)}<br><b>Independencia:</b> {E(audit.AuditorIndependenceStatement)}</p>") +
-                   SectionHtml("Control formal", $"<p><b>Informe/evidencia:</b> {E(GetDocumentLabel(audit.ReportDocumentId))}<br><b>Aprobacion:</b> {E(ApprovalText(audit.ApprovedByName, audit.ApprovedAt))}<br><b>Notas:</b> {Nl(audit.ApprovalNotes)}</p>") +
-                   SectionHtml("Conclusiones", $"<p>{E(audit.Conclusions)}</p>") +
-                   TableHtml("Tipo|ISO|Descripcion|Seguimiento", findings);
-        await WriteExport($"Informe auditoria - {audit.Title}", "informe-auditoria", BuildHtmlReport($"Informe auditoria - {audit.Title}", body));
+        await DownloadInternalAuditPdf(new(InternalAuditPdfKind.DOSSIER, audit.Id));
+    }
+
+    private async Task DownloadInternalAuditPdf(InternalAuditPdfRequest request)
+    {
+        if (internalAuditPdfBusy || AuthStateTask == null) return;
+        internalAuditPdfBusy = true; errorMessage = null;
+        try
+        {
+            var result = await InternalAuditReports.ExportAsync((await AuthStateTask).User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            lastExportUrl = null; lastExportWordUrl = null; lastExportTitle = null;
+            successMessage = "PDF de auditoría interna preparado para descarga, sin modificar estados ni decisiones.";
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { SetError(ex.Message); }
+        catch (UnauthorizedAccessException) { SetError("No dispone de permisos vigentes de lectura e impresión o su cuenta no está disponible."); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al exportar auditoría interna", incident);
+            SetError($"No se pudo generar o descargar el PDF. Incidencia: {incident}.");
+        }
+        finally { internalAuditPdfBusy = false; }
     }
 
     private async Task ExportReviewReport(ManagementReview review)
     {
-        var body = SectionHtml("Participantes y agenda", $"<p><b>Participantes:</b> {E(review.Participants)}<br><b>Agenda:</b><br>{Nl(review.Agenda)}</p>") +
-                   SectionHtml("Entradas y decisiones", $"<p><b>Resumen:</b> {E(review.Summary)}<br><b>Decisiones:</b> {E(review.Decisions)}<br><b>Acciones:</b> {E(review.Actions)}<br><b>Responsable/plazo:</b> {E(review.ActionOwner)} {review.ActionDueDate:dd/MM/yyyy}</p>") +
-                   SectionHtml("Control formal", $"<p><b>Acta/evidencia:</b> {E(GetDocumentLabel(review.MinutesDocumentId))}<br><b>Aprobacion:</b> {E(ApprovalText(review.ApprovedByName, review.ApprovedAt))}<br><b>Notas:</b> {Nl(review.ApprovalNotes)}</p>");
-        await WriteExport($"Acta revision direccion - {review.ReviewDate:dd-MM-yyyy}", "acta-revision-direccion", BuildHtmlReport($"Acta revision direccion - {review.ReviewDate:dd/MM/yyyy}", body));
+        await DownloadManagementReviewPdf(review.Id);
+    }
+
+    private async Task DownloadManagementReviewPdf(Guid? reviewId)
+    {
+        if (managementReviewPdfBusy || AuthStateTask == null) return;
+        managementReviewPdfBusy = true; errorMessage = null;
+        try
+        {
+            var result = await ManagementReviewReports.ExportAsync((await AuthStateTask).User, reviewId);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            lastExportUrl = null; lastExportWordUrl = null; lastExportTitle = null;
+            successMessage = "PDF de revisión por dirección preparado para descarga, sin modificar decisiones ni aprobación.";
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { SetError(ex.Message); }
+        catch (UnauthorizedAccessException) { SetError("No dispone de permisos vigentes de lectura e impresión o su cuenta no está disponible."); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al exportar revisión por dirección", incident);
+            SetError($"No se pudo generar o descargar el PDF. Incidencia: {incident}.");
+        }
+        finally { managementReviewPdfBusy = false; }
     }
 
     private async Task ExportIndicatorReport(QualityIndicator indicator)
     {
-        var body = SectionHtml("Indicador", $"<p><b>Periodo:</b> {E(indicator.Period)}<br><b>Area:</b> {E(indicator.Area)}<br><b>Objetivo:</b> {indicator.TargetValue:N2} {E(indicator.Unit)}<br><b>Resultado:</b> {indicator.ActualValue:N2} {E(indicator.Unit)}<br><b>Seguimiento:</b> {E(GetIndicatorActionStatusLabel(indicator))}</p>") +
-                   SectionHtml("Analisis y eficacia", $"<p>{Nl(indicator.Analysis)}<br>{Nl(indicator.ActionPlan)}<br>{Nl(indicator.EffectivenessReview)}</p>") +
-                   SectionHtml("Control formal", $"<p><b>Plazo:</b> {indicator.DueDate:dd/MM/yyyy}<br><b>Evidencia:</b> {E(GetDocumentLabel(indicator.EvidenceDocumentId))}<br><b>Aprobacion:</b> {E(ApprovalText(indicator.ApprovedByName, indicator.ApprovedAt))}<br><b>Notas:</b> {Nl(indicator.ApprovalNotes)}</p>");
-        await WriteExport($"Informe indicador - {indicator.Name}", "informe-indicador", BuildHtmlReport($"Informe indicador - {indicator.Name}", body));
+        await DownloadIndicatorPdf(new(indicator.Id));
+    }
+
+    private Task ExportFilteredIndicatorPdf() => DownloadIndicatorPdf(IndicatorFilters());
+    private async Task DownloadIndicatorPdf(IndicatorPdfRequest request)
+    {
+        if (indicatorPdfBusy || AuthStateTask == null) return;
+        indicatorPdfBusy = true; errorMessage = null;
+        try
+        {
+            var result = await IndicatorReports.ExportAsync((await AuthStateTask).User, request);
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+            lastExportUrl = null; lastExportWordUrl = null; lastExportTitle = null;
+            successMessage = "PDF de indicadores preparado para descarga. No se han modificado sus datos ni aprobación.";
+        }
+        catch (QMSFlowDoc.Application.Services.Documents.DocumentWorkflowException ex) { SetError(ex.Message); }
+        catch (UnauthorizedAccessException) { SetError("No dispone de permisos vigentes de lectura e impresión o su cuenta no está disponible."); }
+        catch (Exception ex)
+        {
+            var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            Logger.LogError(ex, "Incidencia {Incident} al exportar indicadores", incident);
+            SetError($"No se pudo generar o descargar el PDF. Incidencia: {incident}.");
+        }
+        finally { indicatorPdfBusy = false; }
     }
 
     private async Task WriteExport(string title, string prefix, string html)
@@ -2046,24 +1872,12 @@
         TargetRule = "Maximo",
         Trend = "Estable"
     };
-    private static SupplierEvaluation NewSupplierEvaluation() => new()
-    {
-        EvaluationDate = DateTime.Today,
-        EvaluatedPeriod = $"{DateTime.Today.Year}",
-        Criticality = "Media",
-        Decision = "Aprobado",
-        NextEvaluationDate = DateTime.Today.AddYears(1),
-        ScorePlazos = 3,
-        ScoreCalidad = 3,
-        ScoreServicio = 3,
-        ScoreIncidencias = 3
-    };
-
     private string BuildManagementReviewAgenda()
     {
         return string.Join(Environment.NewLine,
             "Entradas ISO 15189 para revisión por dirección:",
-            $"- Riesgos activos: {activeRiskCount}; altos o críticos: {highRiskCount}.",
+            $"- Histórico P×I: activos {activeRiskCount}; altos/críticos {highRiskCount}. No equivale al maestro AMFE.",
+            $"- AMFE aprobados/aceptados: {amfeApprovedCount}; altos/críticos vigentes: {amfeHighCount}; pendientes de aprobación: {amfeDraftCount}. Revisar también eficacia global, incidentes no previstos y cambios de escalas.",
             $"- No conformidades abiertas: {openNcCount}; reclamaciones abiertas: {openComplaintCount}.",
             $"- CAPA abiertas: {openCapaCount}; CAPA vencidas: {overdueCapaCount}.",
             $"- Indicadores fuera de objetivo: {indicatorOutOfTargetCount}.",
@@ -2074,16 +1888,6 @@
             $"- Monitorización ambiental: lecturas fuera de rango {environmentalOutOfRangeCount}; sondas no conectadas {environmentalSensorNcCount}.",
             "- Revisión de acciones, recursos, cambios que afectan al sistema de gestión y oportunidades de mejora.");
     }
-
-    private void ClampSupplierScores()
-    {
-        supplierEvalModel.ScorePlazos = ClampScore(supplierEvalModel.ScorePlazos);
-        supplierEvalModel.ScoreCalidad = ClampScore(supplierEvalModel.ScoreCalidad);
-        supplierEvalModel.ScoreServicio = ClampScore(supplierEvalModel.ScoreServicio);
-        supplierEvalModel.ScoreIncidencias = ClampScore(supplierEvalModel.ScoreIncidencias);
-    }
-
-    private static int ClampScore(int value) => Math.Clamp(value, 1, 5);
 
     private static string GetRiskLikelihoodLabel(RiskLikelihood value) => value switch
     {
@@ -2323,17 +2127,6 @@
         };
     }
 
-    private static bool SupplierEvaluationIsApproved(SupplierEvaluation evaluation)
-    {
-        return evaluation.AverageScore >= 3.5 &&
-               (evaluation.Decision == "Aprobado" || evaluation.Decision == "Aprobado con restricciones");
-    }
-
-    private static bool SupplierNeedsManagementAttention(SupplierEvaluation evaluation)
-    {
-        return !evaluation.IsApproved || evaluation.Decision == "Aprobado con restricciones";
-    }
-
     private static bool SupplierReevaluationIsOverdue(Supplier supplier)
     {
         return !supplier.IsDeleted &&
@@ -2349,110 +2142,6 @@
                     or SupplierQualityStatus.NO_APTO
                     or SupplierQualityStatus.EN_OBSERVACION
                     or SupplierQualityStatus.EVALUACION_CADUCADA);
-    }
-
-    private static string GetSupplierMonitoringLabel(Supplier supplier)
-    {
-        if (SupplierReevaluationIsOverdue(supplier))
-        {
-            return "Reevaluacion vencida";
-        }
-
-        return supplier.QualityStatus switch
-        {
-            SupplierQualityStatus.APTO => "Al dia",
-            SupplierQualityStatus.PENDIENTE => "Pendiente de evaluar",
-            SupplierQualityStatus.EN_OBSERVACION => "Con restricciones",
-            SupplierQualityStatus.EVALUACION_CADUCADA => "Reevaluar",
-            SupplierQualityStatus.NO_APTO => "No aprobado",
-            _ => supplier.QualityStatus.ToString()
-        };
-    }
-
-    private static string GetSupplierMonitoringBadgeClass(Supplier supplier)
-    {
-        if (SupplierReevaluationIsOverdue(supplier) || supplier.QualityStatus == SupplierQualityStatus.NO_APTO)
-        {
-            return "bg-danger";
-        }
-
-        return supplier.QualityStatus switch
-        {
-            SupplierQualityStatus.APTO => "bg-success",
-            SupplierQualityStatus.PENDIENTE => "bg-secondary",
-            SupplierQualityStatus.EN_OBSERVACION => "bg-warning text-dark",
-            SupplierQualityStatus.EVALUACION_CADUCADA => "bg-warning text-dark",
-            _ => "bg-secondary"
-        };
-    }
-
-    private static string GetSupplierQualityStatusLabel(SupplierQualityStatus status) => status switch
-    {
-        SupplierQualityStatus.PENDIENTE => "Pendiente de evaluacion",
-        SupplierQualityStatus.APTO => "Aprobado",
-        SupplierQualityStatus.NO_APTO => "No aprobado",
-        SupplierQualityStatus.EN_OBSERVACION => "Aprobado con restricciones",
-        SupplierQualityStatus.EVALUACION_CADUCADA => "Reevaluar",
-        _ => status.ToString()
-    };
-
-    private static string GetSupplierStatusBadgeClass(SupplierQualityStatus status) => status switch
-    {
-        SupplierQualityStatus.APTO => "bg-success",
-        SupplierQualityStatus.PENDIENTE => "bg-secondary",
-        SupplierQualityStatus.EN_OBSERVACION => "bg-warning text-dark",
-        SupplierQualityStatus.EVALUACION_CADUCADA => "bg-warning text-dark",
-        SupplierQualityStatus.NO_APTO => "bg-danger",
-        _ => "bg-secondary"
-    };
-
-    private static string GetSupplierTypeLabel(SupplierType type) => type switch
-    {
-        SupplierType.SUMINISTROS_REACTIVOS => "Suministros / reactivos",
-        SupplierType.SERVICIO_TECNICO => "Servicio tecnico",
-        SupplierType.LABORATORIO_DERIVACION => "Laboratorio de derivacion",
-        _ => type.ToString()
-    };
-
-    private static SupplierQualityStatus MapSupplierEvaluationToQualityStatus(SupplierEvaluation evaluation)
-    {
-        if (evaluation.Decision == "Aprobado con restricciones" && evaluation.IsApproved)
-        {
-            return SupplierQualityStatus.EN_OBSERVACION;
-        }
-
-        if (!evaluation.IsApproved && evaluation.Decision == "Reevaluar")
-        {
-            return SupplierQualityStatus.EVALUACION_CADUCADA;
-        }
-
-        if (!evaluation.IsApproved)
-        {
-            return SupplierQualityStatus.NO_APTO;
-        }
-
-        return MapSupplierDecisionToQualityStatus(evaluation.Decision);
-    }
-
-    private static SupplierQualityStatus MapSupplierDecisionToQualityStatus(string? decision) => decision switch
-    {
-        "Aprobado" => SupplierQualityStatus.APTO,
-        "Aprobado con restricciones" => SupplierQualityStatus.EN_OBSERVACION,
-        "Reevaluar" => SupplierQualityStatus.EVALUACION_CADUCADA,
-        "No aprobado" => SupplierQualityStatus.NO_APTO,
-        _ => SupplierQualityStatus.PENDIENTE
-    };
-
-    private static string GetSupplierDecisionBadgeClass(string? decision)
-    {
-        return MapSupplierDecisionToQualityStatus(decision) switch
-        {
-            SupplierQualityStatus.APTO => "bg-success",
-            SupplierQualityStatus.EN_OBSERVACION => "bg-warning text-dark",
-            SupplierQualityStatus.EVALUACION_CADUCADA => "bg-warning text-dark",
-            SupplierQualityStatus.NO_APTO => "bg-danger",
-            _ => "bg-secondary"
-        };
     }
 
     private static bool IndicatorMeetsTarget(QualityIndicator indicator)

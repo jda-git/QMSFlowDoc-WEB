@@ -1,0 +1,6 @@
+@page "/quality/minilis-packages/{ReceiptId:guid}/components"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+<MiniLisIndicatorReviewContent ReceiptId="ReceiptId" />
+@code { [Parameter] public Guid ReceiptId { get; set; } }

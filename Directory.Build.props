@@ -1,5 +1,9 @@
 <Project>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(QmsServerRelease)' == 'true'">
+    <QmsRuntimeVersion>10.0.15</QmsRuntimeVersion>
+    <DefineConstants>$(DefineConstants);QMS_SERVER_RELEASE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(QmsServerRelease)' != 'true'">
     <!-- Force a safe SQLite native bundle across every executable and library.
          Several projects consume SQLite transitively through Microsoft.Data.Sqlite. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />

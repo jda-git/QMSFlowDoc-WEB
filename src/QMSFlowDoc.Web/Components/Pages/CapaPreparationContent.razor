@@ -1,0 +1,61 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@inject CapaPreparationService Preparation
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<CapaPreparationContent> Logger
+
+<PageTitle>Preparación documental I-08 - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/quality/capa-followup">Volver al seguimiento CAPA</a>
+    <a class="btn btn-outline-secondary ms-3" href="/quality/capa-coverage">Revisar inventario</a>
+    <h2 class="mt-3">Preparación documental de I-08</h2>
+    <p><a class="btn btn-outline-primary" href="/quality/i08">I-08 · cálculo provisional con definición explícita de cierre</a></p>
+    <div class="alert alert-info">@CapaPreparationService.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+        <label>Inicio del periodo de objetivos<input type="date" class="form-control" @bind="from" disabled="@busy" /></label>
+        <label>Fin del periodo de objetivos<input type="date" class="form-control" @bind="to" disabled="@busy" /></label>
+        @if(view?.Coverage.IsAdmin==true){<label><input type="checkbox" @bind="archived" disabled="@busy" /> Incluir archivo/papelera</label>}
+        <button class="btn btn-outline-primary" @onclick="Refresh" disabled="@busy">Consultar</button>
+        @if(view?.Coverage.CanPrint==true){<button class="btn btn-outline-secondary" @onclick="Export" disabled="@busy">PDF de la consulta mostrada</button>}
+    </div>
+    @if(view is{}v)
+    {
+        <p>Consulta mostrada: @v.Followup.From.ToString("dd/MM/yyyy") a @v.Followup.To.ToString("dd/MM/yyyy"). Captura ACTUAL @v.Followup.Source.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC; día local @v.Followup.Source.LocalDay.ToString("dd/MM/yyyy"). Archivo @(v.Followup.Source.IncludeArchived?"incluido":"oculto; fuente parcial").</p>
+        <div class="row g-3 mb-3">
+            <div class="col-md-3"><div class="card card-body"><strong>@v.InPeriod</strong>Filas con original en el periodo (no denominador validado)</div></div>
+            <div class="col-md-3"><div class="card card-body"><strong>@v.EarlierPending</strong>Anteriores con atención pendiente</div></div>
+            <div class="col-md-3"><div class="card card-body"><strong>@v.WithoutOriginal</strong>Sin original contrastado</div></div>
+            <div class="col-md-3"><div class="card card-body"><strong>@v.PendingRecurrenceReview</strong>Casos con recurrencias pendientes de valorar</div></div>
+        </div>
+        <div class="alert alert-warning"><strong>No calculado / pendiente de validación institucional.</strong><ul class="mb-0">@foreach(var limit in v.Limitations){<li>@limit</li>}</ul></div>
+        <h3>Revisión local del inventario</h3>
+        @if(v.Coverage.Active is{}review)
+        {
+            <p>@CapaCoverageService.Conclusion(CapaCoverageService.Form(review).Conclusion). Entrada @review.Id; @review.RecordedByName; registro @review.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. Fuente @(v.Coverage.ActiveMatchesSource?"coincidente":"modificada: nuevo cotejo necesario").</p>
+            <p>Declaración local con archivo incluido y fuente coincidente: @(v.LocalInventoryDeclarationMatches?"Sí; NO aprueba la población institucional":"No"). La evidencia fijada no se recertifica como archivo vigente en esta consulta.</p>
+        }
+        else{<p>Sin revisión activa para este periodo y opción de archivo. No se reutiliza una revisión de otro periodo/ámbito ni una retirada.</p>}
+        <p>Las fechas dentro del original son comparaciones de fechas declaradas, no declaración de cierre o cumplimiento. El registro UTC posterior al objetivo exige contrastar evidencia contemporánea. La fila conserva la situación más reciente, no necesariamente la que existía al acabar el periodo.</p>
+        <div class="table-responsive border rounded" style="max-height:48rem;overflow:auto"><table class="table table-sm table-bordered align-middle">
+            <thead class="table-light sticky-top"><tr><th>Grupo / expediente</th><th>Objetivos separados</th><th>Implantación</th><th>Verificación de eficacia</th><th>Situación actual y revisión pendiente</th></tr></thead>
+            <tbody>@foreach(var r in v.Rows){var c=r.Followup.Card;<tr>
+                <td>@r.Followup.Group<br />@c.NCTitle<br />@c.Description<br /><a href="@("/quality/capa-plans?action="+c.CapaId)">@c.CapaId</a>@if(c.Archived){<span class="badge bg-secondary">Archivo</span>}</td>
+                <td>Original: @CapaPlanService.Date(c.State.OriginalFinal)<br />Operativo: @CapaPlanService.Date(c.State.CurrentFinal)<br />DueDate heredado: @CapaPlanService.Date(c.SourceDue)<br />Alta del plan UTC: @(c.State.Plan?.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss")??"No consta")</td>
+                <td>Declarada: @CapaPlanService.Date(r.ImplementationDate)<br />Registro UTC: @(r.ImplementationRecordedUtc?.ToString("dd/MM/yyyy HH:mm:ss")??"No consta")<br />Fecha dentro del original: @CapaPreparationService.Comparison(r.ImplementationDateWithinOriginal)<br />CompletedAt heredado: @CapaPlanService.Date(c.SourceCompleted) (no cierre)</td>
+                <td>Declarada: @CapaPlanService.Date(r.VerificationDate)<br />Registro UTC: @(r.VerificationRecordedUtc?.ToString("dd/MM/yyyy HH:mm:ss")??"No consta")<br />Fecha dentro del original: @CapaPreparationService.Comparison(r.VerificationDateWithinOriginal)<br />Resultado del control: @CapaPlanService.Result(r.Result)</td>
+                <td>@CapaPlanService.DisplayProgress(c)<br />Ficha: @c.SourceStatus; conciliación @(c.PrimaryCurrent?"actual":"pendiente"); NC @(c.ParentClosed?"cerrada (no se imputa a CAPA)":"no cerrada")<br />Documentación favorable ACTUAL: @(r.FavourableCurrent?"Sí según controles locales; no cierre en plazo":"No / pendiente")<ul class="mb-0">@foreach(var warning in r.Warnings){<li>@warning</li>}</ul></td>
+            </tr>}</tbody>
+        </table></div>
+        @if(v.Rows.Count==0){<p>No hay filas visibles. No equivale a ausencia institucional de actividad.</p>}
+    }
+</div>
+@code{
+    private CapaPreparationView? view;private DateTime from,to;private bool busy,archived;private string? error;
+    protected override async Task OnInitializedAsync(){await Work(async()=>{var initial=await Preparation.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,new(2000,1,1),new(2000,1,1));(from,to)=CapaFollowupService.Quarter(initial.Followup.Source.LocalDay);view=await Preparation.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to);});}
+    private Task Refresh()=>Work(async()=>view=await Preparation.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,from,to,archived));
+    private Task Export()=>Work(async()=>{if(view==null)return;var v=view;var pdf=await Preparation.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,v.Followup.From,v.Followup.To,v.Followup.Source.IncludeArchived,CapaPreparationService.Fingerprint(v));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la fuente o revisión: vuelva a consultar.";}catch(UnauthorizedAccessException){error="No dispone de permisos vigentes o la cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"CAPA preparation {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

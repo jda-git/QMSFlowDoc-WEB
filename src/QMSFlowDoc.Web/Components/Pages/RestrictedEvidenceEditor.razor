@@ -1,0 +1,14 @@
+@using QMSFlowDoc.Domain.Entities
+<div class="row g-2">
+    <div class="col-md-4"><label class="form-label" for="@(Prefix + "-code")">Código</label><input id="@(Prefix + "-code")" class="form-control" maxlength="100" @bind="Model.Code" /></div>
+    <div class="col-md-2"><label class="form-label" for="@(Prefix + "-version")">Edición</label><input id="@(Prefix + "-version")" class="form-control" maxlength="80" @bind="Model.Version" /></div>
+    <div class="col-md-6"><label class="form-label" for="@(Prefix + "-repository")">Referencia recuperable en repositorio restringido</label><input id="@(Prefix + "-repository")" class="form-control" maxlength="1000" placeholder="Código de expediente y ubicación institucional; sin contraseñas ni enlace público" @bind="Model.RepositoryReference" /></div>
+    <div class="col-md-6"><label class="form-label" for="@(Prefix + "-hash")">SHA-256 del archivo comprobado (64 caracteres hexadecimales)</label><input id="@(Prefix + "-hash")" class="form-control font-monospace" maxlength="64" @bind="Model.Sha256" /></div>
+    <div class="col-md-3"><label class="form-label" for="@(Prefix + "-approver")">Aprobación / responsable</label><input id="@(Prefix + "-approver")" class="form-control" maxlength="200" @bind="Model.ApprovedBy" /></div>
+    <div class="col-md-3"><label class="form-label" for="@(Prefix + "-date")">Fecha de aprobación</label><input id="@(Prefix + "-date")" class="form-control" type="date" @bind="Model.ApprovedOn" /></div>
+</div>
+<p class="small text-muted mt-2 mb-0">Deje todos los campos vacíos si no usa esta alternativa. El custodio comprueba archivo, firma, aprobación, huella y acceso autorizado; QMS solo conserva la referencia, no publica el archivo ni valida su firma. No suba anexos nominales sensibles a un catálogo compartido.</p>
+@code {
+    [Parameter, EditorRequired] public RestrictedEvidenceReference Model { get; set; } = new();
+    [Parameter] public string Prefix { get; set; } = "restricted-evidence";
+}

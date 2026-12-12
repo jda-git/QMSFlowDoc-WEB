@@ -1,0 +1,20 @@
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+<div class="row g-2">
+    <div class="col-md-4"><label class="form-label" for="@(Prefix + "-available")">Disponibilidad</label><select id="@(Prefix + "-available")" class="form-select" @bind="Model.Availability">
+        <option value="@ServiceAvailability.ACT">ACT - actividad actual</option><option value="@ServiceAvailability.EXC">EXC - excepcional</option><option value="@ServiceAvailability.DES">DES - en desarrollo</option><option value="@ServiceAvailability.EXT">EXT - derivada</option><option value="@ServiceAvailability.SUS">SUS - suspendida</option><option value="@ServiceAvailability.RET">RET - retirada</option><option value="@ServiceAvailability.PC">PC - pendiente de confirmar</option>
+    </select></div>
+    <div class="col-md-4"><label class="form-label" for="@(Prefix + "-evaluation")">Validación/verificación</label><select id="@(Prefix + "-evaluation")" class="form-select" @bind="Model.Evaluation">@foreach (var value in Enum.GetValues<ServiceEvaluation>()) { <option value="@value">@PortfolioData.Evaluation(value)</option> }</select></div>
+    <div class="col-md-4"><label class="form-label" for="@(Prefix + "-accreditation")">Acreditación</label><select id="@(Prefix + "-accreditation")" class="form-select" @bind="Model.Accreditation"><option value="@ServiceAccreditation.NAC">NAC - no acreditada</option><option value="@ServiceAccreditation.ACR">ACR - concesión formal aplicable</option></select></div>
+    <div class="col-md-8"><label class="form-label" for="@(Prefix + "-dossier")">Dossier V/V, edición, alcance y aprobación (o estado justificado)</label><textarea id="@(Prefix + "-dossier")" class="form-control" rows="2" maxlength="2000" @bind="Model.DossierReference"></textarea></div>
+    <div class="col-md-4"><label class="form-label" for="@(Prefix + "-plan")">Plan de acreditación (no es concesión)</label><input id="@(Prefix + "-plan")" class="form-control" maxlength="2000" placeholder="CAI-F1, F2, F3, FP o no aplica" @bind="Model.AccreditationPlan" /></div>
+    @if (Model.Accreditation == ServiceAccreditation.ACR)
+    {
+        <div class="col-12"><label class="form-label" for="@(Prefix + "-proof")">Evidencia aprobada de concesión y alcance aplicable a la prestación/matriz</label><select id="@(Prefix + "-proof")" class="form-select" @bind="Model.AccreditationEvidenceVersionId"><option value="">Seleccione</option>@if (Model.AccreditationEvidenceVersionId.HasValue && !Documents.Any(d => d.Id == Model.AccreditationEvidenceVersionId)) { <option value="@Model.AccreditationEvidenceVersionId">Versión anterior/no disponible: @Model.AccreditationEvidenceVersionId</option> }@foreach (var document in Documents) { <option value="@document.Id">@document.Label</option> }</select><small>El evaluador debe comprobar que la concesión incluye exactamente esta prestación, matriz y uso. QMS comprueba el vínculo, no el contenido del alcance.</small></div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public PortfolioServiceState Model { get; set; } = new();
+    [Parameter] public IReadOnlyList<ProcessDocumentOption> Documents { get; set; } = Array.Empty<ProcessDocumentOption>();
+    [Parameter] public string Prefix { get; set; } = "portfolio-state";
+}

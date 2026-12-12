@@ -1,0 +1,27 @@
+# QA: conciliación conjunta de continuidad
+
+30/10/2026. Registro local 1.0-conciliacion-conjunta, concordancia 1.21. Guía CONTINUIDAD_CONCILIACION_I11_USO.md. No aprobación institucional ni porcentaje I-11.
+
+## Alcance
+
+/continuity/reconciliation desde Seguimiento. Expediente por periodo inmutable, captura de TODOS los casos conocidos: activaciones/simulacros separados, sin original/anteriores/posteriores/cancelados/retirados/no ejecutados/no recuperados. Metadatos técnicos/IDs/medidas/brechas y huella del contenido fuente, sin copiar narrativas clínicas nativas, referencias de pacientes/estudios ni textos libres de hechos. Declaración de maestro/fuentes externas/omisiones/duplicados/anteriores/puntualidad/acciones/custodia y contraste individual sin omitir/duplicar/inventar filas. Capturas anteriores permanecen intactas. La completitud externa es declaración humana a validar, no inferencia técnica.
+
+Declaración/revisión/retirada append-only con evidencia, contraseña, permisos actuales Calidad+Documentos y HMAC de periodo/identidad/contenido/vínculos/secuencia/cabecera. Retirar revisión solo admin sin revival. Nueva declaración/fuente/evidencia distinta invalida actualidad, sin cambiar fuentes/cierres/indicadores. Seguimiento admite parcial; revisado CON LIMITACIONES exige maestro y todos los casos contrastados declarativamente y al menos un caso, pero conserva brechas y no equivale a conformidad, denominador completo ni aprobación I-11. Firma real separada; fecha declarada no futura ni anterior al minuto de declaración, con Madrid/desplazamiento/UTC. Advertencia de mismo firmante sin independencia acreditada.
+
+PDF de fuente ACTUAL y TODA historia de declaraciones/capturas fijadas, valoraciones por caso, evidencias/huellas, firmas/revisiones/retiradas/motivos. Revalida permisos/fuente tras render, audita bytes exactos y no entrega PDF desactualizado. No modifica fuentes ni cifra/firma digitalmente este PDF de consulta ni acredita custodia final.
+
+## Pruebas
+
+34 dirigidas iniciales superadas en 39 s, 0 fallos/omisiones. Fuente tipada/faltantes/cancelados/fallo RPO y privacidad; declaración/revisión con brechas sin cambios nativos; 9 inválidos/listas no exactas sin parcial; vacío/parcial solo seguimiento y contraste faltante; nuevas declaraciones sin revival; cambios de fuente/fechas originales/casos; 4 revisiones inválidas; retirada admin; periodos separados; 4 manipulaciones ORM/SQL/periodo/cabecera/borrado; firma/bytes; autenticación/contraseña/permisos; 2 revocaciones impresión; 2 concurrencias fuente/declaración; PDF/bytes y HTML/ruta protegida. Datos QA solo en memoria, sin conciliaciones institucionales ficticias en base real.
+
+Se añade regresión temporal (35 casos propios): huella de contenido sin reloj de captura/día de consulta/permisos/opciones documentales ajenas; contenido y vigencias relevantes sí invalidan. Huella de consulta incluye opciones documentales actuales para impedir firmas sobre un selector desactualizado. Regresión temporal aislada superada (1 caso, 14 s). Primera batería completa: 1891 superadas, 0 fallos/omisiones, 7 min 29 s. Batería completa FINAL con regresión: 1892 superadas, 0 fallos/omisiones, 7 min 57 s (compliance-final.trx). Compilación final no incremental 0 errores, 14 advertencias heredadas, ninguna propia del módulo.
+
+Revisión visual final de conciliación: 6 A4 renderizados e inspeccionados, con captura actual, casos tipados (activación cancelada sin original/pendientes y simulacro con RPO desfavorable), captura/declaración fijada y contraste individual, revisión CON LIMITACIONES, firmas, fuente/evidencia e historia. Concordancia final 1.21: 7 A4 también renderizados e inspeccionados, con límites/pendientes conservados. Sin recortes/solapamientos; márgenes superior/izquierdo de los 13 PNG comprobados sin tinta inesperada. Artefactos QA no institucionales.
+
+## Migración y datos
+
+Copia consistente before-continuity-reconciliation.db SHA-256 46426D6820F51344EB5E742F5231F796656046B6B71AD7729E128DE1BFB8E347. Sin copiar claves. Migración 20261030212109_AddContinuityReconciliation: solo ContinuityReconciliations y ContinuityReconciliationEntries con índice único de periodo/secuencia y FK restrictivas. Clon y base REAL: esquema/filas de las 134 tablas anteriores conservados, 136 actuales, nuevas vacías, quick_check=ok y foreign_key_check sin variación. Conservación repetida después del arranque, correcta. Modelo sin pendientes. Auditoría real previa/posterior válida: 127 eventos, 35 históricos recuperados, checkpoint 48b42eb0-77aa-4f5a-a407-ceb1ad61fbad. Clave/ancla mantienen tamaños y fechas anteriores, sin mostrar/copiar/regenerar contenido. Web reiniciada con lanzador PID 2608; HTTPS7130 login 200, reconciliation/followup 302 a login sin sesión. Arranque sin errores, avisos heredados de EF/recuperación/certificado de desarrollo no confiable; confianza del certificado sin modificar. Sin conciliaciones ficticias en la base real.
+
+## Pendientes y límites
+
+Completar/validar maestro, fuentes externas/población, originales/objetivos históricos, hechos/evidencias y conciliación institucional por original/anteriores/abiertos/vencidos. Resolver faltantes en sus circuitos, no excluirlos aquí. Aprobar procedimientos/autoridad/independencia, configuración del cálculo y custodia antes de porcentaje/metas. Periodos solapados no se suman. El cuadro 2.1 sigue como especificación en borrador. Pantallas/QA no prueban implantación, recuperación real ni denominador completo.

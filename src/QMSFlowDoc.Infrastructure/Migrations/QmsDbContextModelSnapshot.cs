@@ -134,6 +134,142 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("UserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AmfeRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LegacyRiskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("AmfeRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AmfeRevision", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousRevisionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("AmfeRevisions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AuditChainLink", b =>
+                {
+                    b.Property<string>("AuditLogId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EventDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EventHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EventIntegrityVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FormatVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousEventHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousLinkHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecoveryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AuditLogId");
+
+                    b.HasIndex("Sequence")
+                        .IsUnique();
+
+                    b.ToTable("AuditChainLinks", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AuditFinding", b =>
                 {
                     b.Property<string>("Id")
@@ -440,6 +576,512 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasIndex("NCId");
 
                     b.ToTable("CapaActions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaCoverageEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("CapaCoverageEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaCoverageRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IncludeArchived")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("PeriodFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("PeriodTo")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PeriodFrom", "PeriodTo", "IncludeArchived")
+                        .IsUnique();
+
+                    b.ToTable("CapaCoverageRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaIndicatorCalculation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CapturedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("From")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IncludeArchived")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("To")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("From", "To", "IncludeArchived");
+
+                    b.ToTable("CapaIndicatorCalculations", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaPlanEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CapaId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("CapaPlanEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaPlanRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CapaId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CapaId")
+                        .IsUnique();
+
+                    b.ToTable("CapaPlanRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatch", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("DosePerTestUl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("ExcessPercent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LotNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparationHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparationNotes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("PreparedOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecipeCode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecipeId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecipeSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipeVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("RemainingVolumeUl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RequestedTests")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TheoreticalTests")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("TotalVolumeUl")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LotNumber")
+                        .IsUnique();
+
+                    b.HasIndex("RecipeId");
+
+                    b.ToTable("CocktailBatches");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatchComponent", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BatchId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Clone")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EffectiveExpiryOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Fluorescence")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReagentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReagentLotId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReagentName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SourceExpiryOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceLotNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SourceOpenedOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("VolumeUl")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReagentLotId");
+
+                    b.HasIndex("BatchId", "ReagentId")
+                        .IsUnique();
+
+                    b.ToTable("CocktailBatchComponents");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatchEvent", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BatchId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OutcomeStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("RemainingVolumeUl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("VolumeUl")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("CocktailBatchEvents");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailRecipe", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code", "Version")
+                        .IsUnique();
+
+                    b.ToTable("CocktailRecipes");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Competency", b =>
@@ -787,6 +1429,294 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("ComplaintActions", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyAffectedStudy", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContingencyIncidentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LimitationOrCommunication")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReferenceCode")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("StabilityDeadline")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StudyOrProcess")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContingencyIncidentId");
+
+                    b.ToTable("ContingencyAffectedStudies", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyFollowupEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ContingencyFollowupEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyFollowupRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IncidentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OriginalReviewDue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId")
+                        .IsUnique();
+
+                    b.ToTable("ContingencyFollowupRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyIncident", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ActivatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AffectedScope")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AffectedSystems")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosureSummary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Communications")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EffectivenessReview")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IncidentNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextReviewAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReconciliationSummary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegisterCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResponsiblePerson")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvidenceDocumentId");
+
+                    b.HasIndex("IncidentNumber")
+                        .IsUnique();
+
+                    b.ToTable("ContingencyIncidents", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyManualProcessing", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Activity")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContingencyIncidentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PerformedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReconciledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReconciledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("ReconciledWithLis")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReconciliationNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestReference")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContingencyIncidentId");
+
+                    b.ToTable("ContingencyManualProcessings", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyPlan", b =>
                 {
                     b.Property<string>("Id")
@@ -818,6 +1748,699 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("ContingencyPlans", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyRecoveryEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ContingencyRecoveryEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyRecoveryRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FollowupRecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FollowupRecordId")
+                        .IsUnique();
+
+                    b.ToTable("ContingencyRecoveryRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityDrillEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlanRecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlanRecordId")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityDrillEvaluations", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluationEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityDrillEvaluationEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OriginalExecutionDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OriginalReviewDue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityDrillRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityIndicatorCalculation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("From")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("To")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("From", "To");
+
+                    b.ToTable("ContinuityIndicatorCalculations", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityReconciliation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("From")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("To")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("From", "To")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityReconciliations", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityReconciliationEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ContinuityReconciliationEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ControlledCopy", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorisationNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AuthorisedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorisedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CopyNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustodianName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustodianStaffId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustodianUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("GeneratedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GeneratedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GeneratedPdfSha256")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("NextReviewOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PlacedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlacedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlacementNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PrintedOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceSha256")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("WithdrawalEvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CopyNumber")
+                        .IsUnique();
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("DocumentVersionId");
+
+                    b.ToTable("ControlledCopies", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ControlledCopyReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CopyId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceStateSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CopyId");
+
+                    b.ToTable("ControlledCopyReviews", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CriticalActivityEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("CriticalActivityEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CriticalActivityRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("CriticalActivityRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CriticalCoverageCalculation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CapturedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CapturedUtc");
+
+                    b.ToTable("CriticalCoverageCalculations", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Document", b =>
@@ -889,6 +2512,450 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("Documents", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentPublication", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BaseFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BaseSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BaseVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CandidateFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CandidateSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CandidateVersionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextReviewOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OpenSlot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PlannedEffectiveOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublicationEvidence")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublishedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublishedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegularizationJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RegularizedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegularizedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegularizedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequiredReadersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UrgencyPlanJson")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BaseVersionId");
+
+                    b.HasIndex("CandidateVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("DocumentId", "OpenSlot")
+                        .IsUnique();
+
+                    b.ToTable("DocumentPublications", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentPublicationAction", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublicationId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicationId");
+
+                    b.ToTable("DocumentPublicationActions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReadingAction", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignmentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.ToTable("DocumentReadingActions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReadingAssignment", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Acknowledgement")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DueOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OpenSlot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparationPublicationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReaderName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReaderPosition")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReaderUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceLabel")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StaffProfileId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("PreparationPublicationId");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("StaffProfileId");
+
+                    b.HasIndex("DocumentVersionId", "ReaderUserId", "OpenSlot")
+                        .IsUnique();
+
+                    b.ToTable("DocumentReadingAssignments", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReviewAction", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId");
+
+                    b.ToTable("DocumentReviewActions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReviewRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CompletedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CompletedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CompletionNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OpenSlot")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PreviousReviewDue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("QualityReviewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QualityReviewerName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QualityReviewerUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("TechnicalReviewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TechnicalReviewerName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TechnicalReviewerUserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("DocumentVersionId", "OpenSlot")
+                        .IsUnique();
+
+                    b.ToTable("DocumentReviewRecords", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentType", b =>
                 {
                     b.Property<string>("Id")
@@ -950,6 +3017,9 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsCandidate")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("INTEGER");
 
@@ -968,6 +3038,9 @@ namespace QMSFlowDoc.Infrastructure.Migrations
 
                     b.Property<string>("Sha256")
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UrgentValidUntil")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("VersionLabel")
@@ -1559,6 +3632,174 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasIndex("RecordedAt", "Source");
 
                     b.ToTable("EnvironmentalReadings", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaCoverageEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MethodId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("EqaCoverageEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaCoverageRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MethodId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MethodId")
+                        .IsUnique();
+
+                    b.ToTable("EqaCoverageRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaRoundReviewEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RoundId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("EqaRoundReviewEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaRoundReviewRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RoundId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoundId")
+                        .IsUnique();
+
+                    b.ToTable("EqaRoundReviewRecords", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Equipment", b =>
@@ -2577,6 +4818,189 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("EquipmentStatusHistories", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentCatalog", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CatalogCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IdentityKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogCode")
+                        .IsUnique();
+
+                    b.HasIndex("IdentityKey")
+                        .IsUnique();
+
+                    b.ToTable("ExternalDocumentCatalogs");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentEdition", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AdoptedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AdoptedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AdoptedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AdoptionNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CatalogId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EditionKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("NextReviewOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("CatalogId", "EditionKey")
+                        .IsUnique();
+
+                    b.HasIndex("CatalogId", "Slot")
+                        .IsUnique();
+
+                    b.ToTable("ExternalDocumentEditions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EditionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EditionSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResolutionEvidenceJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResolutionNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResolvedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EditionId");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.ToTable("ExternalDocumentReviews");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Folder", b =>
                 {
                     b.Property<string>("Id")
@@ -2654,6 +5078,189 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("IQCResults", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityCase", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AnnulledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulledByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulmentReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeReason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeclarantDepartment")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeclarantName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeclarantPosition")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeclarantUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InvolvedPeopleSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InvolvedUsersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("RequiresInstitutionalReview")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SignedEvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StatementJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("SubmittedByDeclarant")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseNumber")
+                        .IsUnique();
+
+                    b.HasIndex("DeclarantUserId", "Status");
+
+                    b.ToTable("ImpartialityCases", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityCaseReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ActualResidualRisk")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AssessedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssessedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssessedByRoles")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssessedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssessmentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosureEvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EffectivenessVerification")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("MeasureReviewDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("MeasuresContinue")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MeasuresEndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("MeasuresEndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MeasuresEndedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OwnerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("ImpartialityCaseReviews", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityDeclaration", b =>
                 {
                     b.Property<string>("Id")
@@ -2707,6 +5314,74 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("ImpartialityDeclarations", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IndicatorSourceContractEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IndicatorCode")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequirementsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("TargetEntryId");
+
+                    b.HasIndex("IndicatorCode", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("IndicatorSourceContractEntries", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.InventoryMovement", b =>
                 {
                     b.Property<string>("Id")
@@ -2753,6 +5428,206 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasIndex("ReagentLotId");
 
                     b.ToTable("InventoryMovements", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcScheduledSession", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EquipmentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EquipmentLabel")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlanningEvidence")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlanningNotes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProcedureReference")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("QcRequiredBeforeLocal")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequiredControlsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ScheduledDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EquipmentId", "ScheduledDate")
+                        .IsUnique();
+
+                    b.ToTable("IqcScheduledSessions", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcSessionFact", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ControlId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndAtLocal")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OccurredAtLocal")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Outcome")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ValidUntilLocal")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId", "Kind")
+                        .IsUnique()
+                        .HasFilter("Kind NOT IN (0, 1)");
+
+                    b.HasIndex("SessionId", "ControlId", "OccurredAtLocal")
+                        .IsUnique()
+                        .HasFilter("Kind = 0");
+
+                    b.HasIndex("SessionId", "Kind", "OccurredAtLocal")
+                        .IsUnique()
+                        .HasFilter("Kind = 1");
+
+                    b.ToTable("IqcSessionFacts", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcSessionRevision", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AfterHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BeforeHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IdentityHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StateJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StateSchemaVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetFactId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("SessionId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("IqcSessionRevisions", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.MaintenanceEvent", b =>
@@ -2972,6 +5847,89 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasIndex("MinutesDocumentId");
 
                     b.ToTable("ManagementReviews", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ManualIndicatorEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContractJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("ScopeKey", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ManualIndicatorEntries", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.MeasurementUncertainty", b =>
@@ -3314,6 +6272,58 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("MethodVersions", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.MiniLisPackageReceipt", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("From")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PackageFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PackageJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParserVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SourceGeneratedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("To")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("From", "To");
+
+                    b.HasIndex("PackageFingerprint", "ParserVersion")
+                        .IsUnique();
+
+                    b.ToTable("MiniLisPackageReceipts", (string)null);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Nonconformity", b =>
                 {
                     b.Property<string>("Id")
@@ -3382,6 +6392,547 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Nonconformities", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.OrganizationAssignment", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppointmentEvidenceVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppointmentReference")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorityScope")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Duties")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EffectiveUntil")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FunctionName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HolderAcceptanceVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("HolderAcceptedOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HolderName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HolderStaffId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Limitations")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousAssignmentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ReviewDueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SubstituteAcceptanceVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SubstituteAcceptedOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SubstituteName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SubstituteStaffId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SubstitutionReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppointmentEvidenceVersionId");
+
+                    b.HasIndex("HolderAcceptanceVersionId");
+
+                    b.HasIndex("HolderStaffId");
+
+                    b.HasIndex("PreviousAssignmentId");
+
+                    b.HasIndex("SubstituteAcceptanceVersionId");
+
+                    b.HasIndex("SubstituteStaffId");
+
+                    b.HasIndex("RecordNumber", "Version")
+                        .IsUnique();
+
+                    b.ToTable("OrganizationAssignments", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.OrganizationPeriodicReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignmentHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignmentId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignmentSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckedSourcesSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousReviewId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousReviewId");
+
+                    b.HasIndex("AssignmentId", "RecordedAt");
+
+                    b.ToTable("OrganizationPeriodicReviews");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.PortfolioRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AnnulledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulmentReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeReason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosureDocumentsSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClosureVerification")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CommunicationEvidence")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EvaluationVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousRecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReconciliationEvidence")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseVerification")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousRecordId");
+
+                    b.HasIndex("RecordNumber", "EvaluationVersion")
+                        .IsUnique();
+
+                    b.ToTable("PortfolioRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ProcessMapRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GraphDocumentVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GraphEvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("InitialReviewDueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MapNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MatrixJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousMapId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GraphDocumentVersionId");
+
+                    b.HasIndex("PreviousMapId");
+
+                    b.HasIndex("MapNumber", "Version")
+                        .IsUnique();
+
+                    b.ToTable("ProcessMaps", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ProcessMapReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ActionDueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActionOwnerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActionOwnerStaffId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActionPlan")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ActionsCompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActionsCompletedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AnnulledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnnulmentReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Conclusions")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Decision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EffectivenessReview")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceDocumentVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAnnulled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("NextReviewDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Participants")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProcessMapRecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ReviewDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewedVersionSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActionOwnerStaffId");
+
+                    b.HasIndex("EvidenceDocumentVersionId");
+
+                    b.HasIndex("ProcessMapRecordId");
+
+                    b.HasIndex("ReviewNumber")
+                        .IsUnique();
+
+                    b.ToTable("ProcessMapReviews", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.QualityIndicator", b =>
@@ -3640,6 +7191,252 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("ReagentTypes", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionAction", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PayloadJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId");
+
+                    b.HasIndex("RuleId");
+
+                    b.ToTable("RetentionActions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionCase", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActiveAuthorizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorizationJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CustodyConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustodyConfirmedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExecutionJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InitialRuleId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RetainThrough")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentVersionId");
+
+                    b.HasIndex("InitialRuleId");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("RuleId");
+
+                    b.HasIndex("SourceKey", "Slot")
+                        .IsUnique();
+
+                    b.ToTable("RetentionCases");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionHold", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseEvidenceJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleasedByName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId");
+
+                    b.ToTable("RetentionHolds");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionRule", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("NextReviewOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code", "Slot")
+                        .IsUnique();
+
+                    b.HasIndex("Code", "Version")
+                        .IsUnique();
+
+                    b.ToTable("RetentionRules");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Risk", b =>
                 {
                     b.Property<string>("Id")
@@ -3731,6 +7528,460 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.HasIndex("OwnerUserId");
 
                     b.ToTable("Risks", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseBatch", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlockReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("BlockedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlockedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CheckedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreparedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseDecision")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleasedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("SecondaryUseBatches", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseCase", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorisationEvidenceSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorisationNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AuthorisedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorisedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeReason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParticipantUsersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParticipantsSnapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlanJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousCaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequesterName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequesterUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousCaseId");
+
+                    b.HasIndex("CaseNumber", "Version")
+                        .IsUnique();
+
+                    b.HasIndex("RequesterUserId", "Status");
+
+                    b.ToTable("SecondaryUseCases", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseEvent", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BatchId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CaseId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VoidReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VoidedByName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("CaseId");
+
+                    b.ToTable("SecondaryUseEvents", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceAvailabilityCalculation", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CutoffUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("From")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("To")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("From", "To", "CutoffUtc");
+
+                    b.ToTable("ServiceAvailabilityCalculations", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceCalendarEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ServiceCalendarEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceCalendarRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("ServiceCalendarRecords", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceDisruptionEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PreviousEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordedByUserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RecordedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetEntryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousEntryId")
+                        .IsUnique()
+                        .HasFilter("PreviousEntryId IS NOT NULL");
+
+                    b.HasIndex("RecordId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ServiceDisruptionEntries", (string)null);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceDisruptionRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ServiceCalendarRecordId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServiceCalendarRecordId", "Reference")
+                        .IsUnique();
+
+                    b.ToTable("ServiceDisruptionRecords", (string)null);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.StaffAuthorization", b =>
@@ -4077,6 +8328,152 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.ToTable("SupplierEvaluations", (string)null);
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualification", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfirmedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScopeId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScopeId", "Slot")
+                        .IsUnique();
+
+                    b.HasIndex("ScopeId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("SupplierQualifications");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualificationAction", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssessmentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScopeId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Snapshot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssessmentId");
+
+                    b.HasIndex("ScopeId");
+
+                    b.ToTable("SupplierQualificationActions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualificationScope", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CurrentAssessmentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SupplierId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Suspended")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SuspendedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SuspensionReason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("SupplierQualificationScopes");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SystemSetting", b =>
                 {
                     b.Property<string>("Key")
@@ -4401,6 +8798,26 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AmfeRevision", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.AmfeRecord", null)
+                        .WithMany("Revisions")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AuditChainLink", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.AuditLog", "AuditLog")
+                        .WithOne()
+                        .HasForeignKey("QMSFlowDoc.Domain.Entities.AuditChainLink", "AuditLogId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AuditLog");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AuditFinding", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.AuditPlan", null)
@@ -4463,6 +8880,76 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Nonconformity");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaCoverageEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CapaCoverageEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CapaCoverageRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaPlanEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CapaPlanEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CapaPlanRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaPlanRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CapaAction", null)
+                        .WithMany()
+                        .HasForeignKey("CapaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatch", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CocktailRecipe", null)
+                        .WithMany()
+                        .HasForeignKey("RecipeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatchComponent", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CocktailBatch", null)
+                        .WithMany("Components")
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ReagentLot", null)
+                        .WithMany()
+                        .HasForeignKey("ReagentLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatchEvent", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CocktailBatch", null)
+                        .WithMany("Events")
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CompetencyEvalTemplate", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.CompetencyCatalog", "Competency")
@@ -4509,6 +8996,179 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyAffectedStudy", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyIncident", "ContingencyIncident")
+                        .WithMany("AffectedStudies")
+                        .HasForeignKey("ContingencyIncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ContingencyIncident");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyFollowupEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyFollowupEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyFollowupRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyFollowupRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyIncident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyIncident", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Document", "EvidenceDocument")
+                        .WithMany()
+                        .HasForeignKey("EvidenceDocumentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("EvidenceDocument");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyManualProcessing", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyIncident", "ContingencyIncident")
+                        .WithMany("ManualProcessings")
+                        .HasForeignKey("ContingencyIncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ContingencyIncident");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyRecoveryEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyRecoveryEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyRecoveryRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyRecoveryRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContingencyFollowupRecord", null)
+                        .WithMany()
+                        .HasForeignKey("FollowupRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityDrillEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityDrillRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluation", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityDrillRecord", null)
+                        .WithMany()
+                        .HasForeignKey("PlanRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluationEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluationEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluation", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityReconciliationEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityReconciliationEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ContinuityReconciliation", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ControlledCopy", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "DocumentVersion")
+                        .WithMany()
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("DocumentVersion");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ControlledCopyReview", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ControlledCopy", "Copy")
+                        .WithMany("Reviews")
+                        .HasForeignKey("CopyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Copy");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CriticalActivityEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CriticalActivityEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.CriticalActivityRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Document", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.DocumentType", "DocumentType")
@@ -4524,6 +9184,110 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("DocumentType");
 
                     b.Navigation("Folder");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentPublication", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BaseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CandidateVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentPublicationAction", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentPublication", "Publication")
+                        .WithMany("Actions")
+                        .HasForeignKey("PublicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Publication");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReadingAction", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentReadingAssignment", "Assignment")
+                        .WithMany("Actions")
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReadingAssignment", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "DocumentVersion")
+                        .WithMany()
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentPublication", null)
+                        .WithMany()
+                        .HasForeignKey("PreparationPublicationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.StaffProfile", "StaffProfile")
+                        .WithMany()
+                        .HasForeignKey("StaffProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("DocumentVersion");
+
+                    b.Navigation("StaffProfile");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReviewAction", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentReviewRecord", "Record")
+                        .WithMany("Actions")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReviewRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "DocumentVersion")
+                        .WithMany()
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("DocumentVersion");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentVersion", b =>
@@ -4577,6 +9341,52 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .WithMany("Samples")
                         .HasForeignKey("RoundId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaCoverageEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.EqaCoverageEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.EqaCoverageRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaCoverageRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Method", null)
+                        .WithMany()
+                        .HasForeignKey("MethodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaRoundReviewEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.EqaRoundReviewEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.EqaRoundReviewRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaRoundReviewRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.EQARound", null)
+                        .WithMany()
+                        .HasForeignKey("RoundId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -4690,12 +9500,45 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Equipment");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentEdition", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ExternalDocumentCatalog", "Catalog")
+                        .WithMany("Editions")
+                        .HasForeignKey("CatalogId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Catalog");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentReview", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ExternalDocumentEdition", "Edition")
+                        .WithMany("Reviews")
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Edition");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Folder", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.Folder", null)
                         .WithMany("SubFolders")
                         .HasForeignKey("ParentFolderId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityCaseReview", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ImpartialityCase", "Case")
+                        .WithMany("Reviews")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Case");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityDeclaration", b =>
@@ -4706,6 +9549,19 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("EvidenceDocument");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IndicatorSourceContractEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.IndicatorSourceContractEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.IndicatorSourceContractEntry", null)
+                        .WithMany()
+                        .HasForeignKey("TargetEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.InventoryMovement", b =>
@@ -4724,6 +9580,38 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Reagent");
 
                     b.Navigation("ReagentLot");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcScheduledSession", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Equipment", null)
+                        .WithMany()
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcSessionFact", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.IqcScheduledSession", null)
+                        .WithMany("Facts")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcSessionRevision", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.IqcSessionRevision", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.IqcScheduledSession", null)
+                        .WithMany("Revisions")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.MaintenanceEvent", b =>
@@ -4754,6 +9642,14 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("MinutesDocument");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ManualIndicatorEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ManualIndicatorEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.MethodAuthorization", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.Method", null)
@@ -4761,6 +9657,120 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .HasForeignKey("MethodId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.OrganizationAssignment", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "AppointmentEvidenceVersion")
+                        .WithMany()
+                        .HasForeignKey("AppointmentEvidenceVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "HolderAcceptanceVersion")
+                        .WithMany()
+                        .HasForeignKey("HolderAcceptanceVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.StaffProfile", "HolderStaff")
+                        .WithMany()
+                        .HasForeignKey("HolderStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.OrganizationAssignment", "PreviousAssignment")
+                        .WithMany()
+                        .HasForeignKey("PreviousAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "SubstituteAcceptanceVersion")
+                        .WithMany()
+                        .HasForeignKey("SubstituteAcceptanceVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.StaffProfile", "SubstituteStaff")
+                        .WithMany()
+                        .HasForeignKey("SubstituteStaffId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AppointmentEvidenceVersion");
+
+                    b.Navigation("HolderAcceptanceVersion");
+
+                    b.Navigation("HolderStaff");
+
+                    b.Navigation("PreviousAssignment");
+
+                    b.Navigation("SubstituteAcceptanceVersion");
+
+                    b.Navigation("SubstituteStaff");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.OrganizationPeriodicReview", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.OrganizationAssignment", "Assignment")
+                        .WithMany("PeriodicReviews")
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.OrganizationPeriodicReview", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousReviewId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Assignment");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.PortfolioRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.PortfolioRecord", "PreviousRecord")
+                        .WithMany()
+                        .HasForeignKey("PreviousRecordId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("PreviousRecord");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ProcessMapRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "GraphDocumentVersion")
+                        .WithMany()
+                        .HasForeignKey("GraphDocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ProcessMapRecord", "PreviousMap")
+                        .WithMany()
+                        .HasForeignKey("PreviousMapId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("GraphDocumentVersion");
+
+                    b.Navigation("PreviousMap");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ProcessMapReview", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.StaffProfile", "ActionOwnerStaff")
+                        .WithMany()
+                        .HasForeignKey("ActionOwnerStaffId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", "EvidenceDocumentVersion")
+                        .WithMany()
+                        .HasForeignKey("EvidenceDocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ProcessMapRecord", "ProcessMapRecord")
+                        .WithMany("Reviews")
+                        .HasForeignKey("ProcessMapRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ActionOwnerStaff");
+
+                    b.Navigation("EvidenceDocumentVersion");
+
+                    b.Navigation("ProcessMapRecord");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.QualityIndicator", b =>
@@ -4806,6 +9816,56 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Location");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionAction", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.RetentionCase", "Case")
+                        .WithMany("Actions")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.RetentionRule", "Rule")
+                        .WithMany("Actions")
+                        .HasForeignKey("RuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Case");
+
+                    b.Navigation("Rule");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionCase", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.DocumentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.RetentionRule", null)
+                        .WithMany()
+                        .HasForeignKey("InitialRuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.RetentionRule", "Rule")
+                        .WithMany()
+                        .HasForeignKey("RuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Rule");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionHold", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.RetentionCase", "Case")
+                        .WithMany("Holds")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Case");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Risk", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.Document", "EvidenceDocument")
@@ -4821,6 +9881,83 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("EvidenceDocument");
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseBatch", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SecondaryUseCase", "Case")
+                        .WithMany("Batches")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Case");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseCase", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SecondaryUseCase", "PreviousCase")
+                        .WithMany()
+                        .HasForeignKey("PreviousCaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("PreviousCase");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseEvent", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SecondaryUseBatch", "Batch")
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SecondaryUseCase", "Case")
+                        .WithMany("Events")
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Batch");
+
+                    b.Navigation("Case");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceCalendarEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ServiceCalendarEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ServiceCalendarRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceDisruptionEntry", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ServiceDisruptionEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ServiceDisruptionRecord", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceDisruptionRecord", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.ServiceCalendarRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceCalendarRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.StaffAuthorization", b =>
@@ -4921,6 +10058,42 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualification", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SupplierQualificationScope", "Scope")
+                        .WithMany("Assessments")
+                        .HasForeignKey("ScopeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Scope");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualificationAction", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SupplierQualification", null)
+                        .WithMany()
+                        .HasForeignKey("AssessmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("QMSFlowDoc.Domain.Entities.SupplierQualificationScope", "Scope")
+                        .WithMany("Actions")
+                        .HasForeignKey("ScopeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Scope");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualificationScope", b =>
+                {
+                    b.HasOne("QMSFlowDoc.Domain.Entities.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.TrainingActivity", b =>
                 {
                     b.HasOne("QMSFlowDoc.Domain.Entities.TrainingTypeCatalog", "TrainingType")
@@ -4929,6 +10102,11 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("TrainingType");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AmfeRecord", b =>
+                {
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.AuditPlan", b =>
@@ -4941,14 +10119,88 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("RequiredCompetencies");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaCoverageRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CapaPlanRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CocktailBatch", b =>
+                {
+                    b.Navigation("Components");
+
+                    b.Navigation("Events");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Complaint", b =>
                 {
                     b.Navigation("Actions");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyFollowupRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyIncident", b =>
+                {
+                    b.Navigation("AffectedStudies");
+
+                    b.Navigation("ManualProcessings");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContingencyRecoveryRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillEvaluation", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityDrillRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ContinuityReconciliation", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ControlledCopy", b =>
+                {
+                    b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.CriticalActivityRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Document", b =>
                 {
                     b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentPublication", b =>
+                {
+                    b.Navigation("Actions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReadingAssignment", b =>
+                {
+                    b.Navigation("Actions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.DocumentReviewRecord", b =>
+                {
+                    b.Navigation("Actions");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EQAProgram", b =>
@@ -4967,6 +10219,16 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Samples");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaCoverageRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.EqaRoundReviewRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Equipment", b =>
                 {
                     b.Navigation("FunctionalQCs");
@@ -4976,11 +10238,33 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("MaintenancePlans");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentCatalog", b =>
+                {
+                    b.Navigation("Editions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ExternalDocumentEdition", b =>
+                {
+                    b.Navigation("Reviews");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Folder", b =>
                 {
                     b.Navigation("Documents");
 
                     b.Navigation("SubFolders");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ImpartialityCase", b =>
+                {
+                    b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.IqcScheduledSession", b =>
+                {
+                    b.Navigation("Facts");
+
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Method", b =>
@@ -4993,9 +10277,48 @@ namespace QMSFlowDoc.Infrastructure.Migrations
                     b.Navigation("Actions");
                 });
 
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.OrganizationAssignment", b =>
+                {
+                    b.Navigation("PeriodicReviews");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ProcessMapRecord", b =>
+                {
+                    b.Navigation("Reviews");
+                });
+
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Reagent", b =>
                 {
                     b.Navigation("Lots");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionCase", b =>
+                {
+                    b.Navigation("Actions");
+
+                    b.Navigation("Holds");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.RetentionRule", b =>
+                {
+                    b.Navigation("Actions");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SecondaryUseCase", b =>
+                {
+                    b.Navigation("Batches");
+
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceCalendarRecord", b =>
+                {
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.ServiceDisruptionRecord", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.StaffProfile", b =>
@@ -5012,6 +10335,13 @@ namespace QMSFlowDoc.Infrastructure.Migrations
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.Supplier", b =>
                 {
                     b.Navigation("Evaluations");
+                });
+
+            modelBuilder.Entity("QMSFlowDoc.Domain.Entities.SupplierQualificationScope", b =>
+                {
+                    b.Navigation("Actions");
+
+                    b.Navigation("Assessments");
                 });
 
             modelBuilder.Entity("QMSFlowDoc.Domain.Entities.TrainingActivity", b =>

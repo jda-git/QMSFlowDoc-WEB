@@ -18,7 +18,7 @@ public record StaffTrainingDto(
     Guid TrainingActivityId,
     string Title,
     string? Provider,
-    DateTime CompletionDate,
+    DateTime? CompletionDate,
     decimal Hours,
     string? Result,
     Guid? CompetencyId = null,

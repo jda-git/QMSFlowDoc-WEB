@@ -1,0 +1,97 @@
+@page "/improvement/operational-metrics"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using QMSFlowDoc.Web.Services
+@attribute [Authorize]
+@inject OperationalMetricsService MetricsService
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<OperationalMetrics> Logger
+
+<PageTitle>Resumen operativo IQC/EQA - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/improvement">Volver a Mejora Continua</a>
+    <h2 class="mt-3">Resumen operativo de IQC y EQA</h2>
+    <p class="text-muted">Recuentos automáticos de datos guardados. No sustituye los indicadores PNT aprobados ni asigna objetivos o decisiones clínicas.</p>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (allowed)
+    {
+        <div class="alert alert-warning">@IndicatorConcordanceCatalog.OperationalWarning <a href="/improvement/indicator-concordance">Ver concordancia y requisitos pendientes</a>.</div>
+        <div class="card mb-3"><div class="card-body">
+            <div class="d-flex align-items-end flex-wrap gap-3">
+                <div><label class="form-label" for="metrics-year">Año</label><input id="metrics-year" type="number" min="1" max="9999" class="form-control" @bind="year" @bind:after="Clear" disabled="@busy" /></div>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" @bind="includeIqc" @bind:after="Clear" disabled="@busy" /> IQC (permiso de Calidad)</label>
+                @if (canEqa) { <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" @bind="includeEqa" @bind:after="Clear" disabled="@busy" /> EQA (permiso EQA)</label> }
+                else { <span class="text-muted small">EQA no disponible con sus permisos actuales.</span> }
+                <button class="btn btn-primary" @onclick="Calculate" disabled="@busy">Consultar</button>
+                @if (snapshot?.CanPrint == true) { <button class="btn btn-outline-primary" @onclick="Export" disabled="@busy">Descargar PDF con trazabilidad</button> }
+            </div>
+            <p class="small text-muted mt-3 mb-0">IQC se selecciona por año de la fecha registrada; EQA por el campo Year de la ronda. El PDF genera una captura nueva de las fuentes seleccionadas, que puede diferir de esta consulta si se han editado los datos.</p>
+        </div></div>
+        @if (snapshot is not null)
+        {
+            <div class="alert alert-info">Captura @snapshot.CapturedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · Año @snapshot.Query.Year · Definiciones @OperationalMetricsService.DefinitionsVersion. Sin semáforo de cumplimiento ni tendencia automática.</div>
+            <div class="table-responsive mb-3"><table class="table table-bordered align-middle">
+                <thead class="table-light"><tr><th>Recuento/proporción</th><th>Recuento o numerador</th><th>Denominador</th><th>Porcentaje</th><th>Definición</th></tr></thead>
+                <tbody>@foreach (var m in snapshot.Metrics) { <tr><td>@m.Label</td><td>@m.Numerator</td><td>@(m.Denominator?.ToString() ?? "No aplica")</td><td>@OperationalMetricsService.Percent(m.Percent, m.Denominator)</td><td class="small">@m.Definition</td></tr> }</tbody>
+            </table></div>
+            <p class="small" style="white-space:pre-line">@OperationalMetricsService.Temporal(snapshot)</p>
+            <details class="card mb-3"><summary class="card-header">Ver registros de origen seleccionados</summary><div class="card-body" style="max-height:550px;overflow:auto">
+                @if (snapshot.Query.IncludeIqc)
+                {
+                    <h5>IQC · @snapshot.Iqc.Count filas</h5>
+                    <table class="table table-sm"><thead><tr><th>ID</th><th>Fecha</th><th>Equipo/analito/nivel (texto)</th><th>Estado guardado</th></tr></thead><tbody>
+                    @foreach (var r in snapshot.Iqc) { <tr><td>@r.Id</td><td>@r.Date.ToString("dd/MM/yyyy HH:mm:ss")</td><td>@r.Equipment / @r.Analyte / @r.Level</td><td>@r.Status</td></tr> }
+                    </tbody></table>
+                }
+                @if (snapshot.Query.IncludeEqa)
+                {
+                    <h5>EQA · @snapshot.Eqa.Count rondas</h5>
+                    <table class="table table-sm"><thead><tr><th>ID ronda</th><th>Programa</th><th>Año guardado</th><th>Estado</th><th>Resultado</th><th>En denominador evaluado</th></tr></thead><tbody>
+                    @foreach (var r in snapshot.Eqa) { <tr><td>@r.Id</td><td>@r.ProgramCode</td><td>@r.Year</td><td>@r.Status</td><td>@r.Outcome</td><td>@(OperationalMetricsService.Evaluated(r) ? "Sí" : "No")</td></tr> }
+                    </tbody></table>
+                }
+            </div></details>
+            <details class="card"><summary class="card-header">Alcance y limitaciones</summary><div class="card-body small">@OperationalMetricsService.Limits</div></details>
+        }
+    }
+</div>
+
+@code {
+    private int year = DateTime.Today.Year;
+    private bool includeIqc = true, includeEqa, canEqa, allowed, busy;
+    private string? error;
+    private OperationalMetricsSnapshot? snapshot;
+    private OperationalMetricsQuery Query() => new(year, includeIqc, includeEqa);
+    private void Clear() { snapshot = null; error = null; }
+    protected override async Task OnInitializedAsync()
+    {
+        try { var options = await MetricsService.GetOptionsAsync((await Authentication.GetAuthenticationStateAsync()).User); canEqa = options.CanReadEqa; allowed = true; }
+        catch (Exception ex) { Failure(ex); }
+    }
+    private async Task Calculate()
+    {
+        if (busy) return;
+        try { busy = true; Clear(); snapshot = await MetricsService.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User, Query()); }
+        catch (Exception ex) { Failure(ex); }
+        finally { busy = false; }
+    }
+    private async Task Export()
+    {
+        if (busy) return;
+        try
+        {
+            busy = true; error = null;
+            var result = await MetricsService.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User, Query());
+            await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(result.Bytes), result.FileName, "application/pdf");
+        }
+        catch (Exception ex) { snapshot = null; Failure(ex); }
+        finally { busy = false; }
+    }
+    private void Failure(Exception ex)
+    {
+        var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        Logger.LogError(ex, "Operational metrics error. IncidentId: {IncidentId}", incident);
+        error = $"No se ha podido completar la consulta o exportación. Compruebe el año, las fuentes y sus permisos o indique la incidencia {incident} al administrador.";
+    }
+}

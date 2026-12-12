@@ -1,0 +1,104 @@
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject EqaRoundReviewService Reviews
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<EqaRoundReviewsContent> Logger
+
+<PageTitle>Participación y evaluabilidad EQA - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/eqa/indicators">Volver a I-05: recepción y cobertura</a>
+    <h2 class="mt-3">Participación y evaluabilidad de las rondas EQA</h2>
+    <p class="alert alert-info">@EqaRoundReviewService.Scope</p>
+    @if(error!=null){<div role="alert" class="alert alert-danger">@error</div>}
+    @if(message!=null){<div role="status" class="alert alert-success">@message</div>}
+    <div class="d-flex gap-3 flex-wrap align-items-end mb-3">
+        <label>Año de RECEPCIÓN<input type="number" class="form-control" min="2000" max="2100" @bind="year" disabled="@busy" /></label>
+        @if(view?.CanWithdraw==true){<label><input type="checkbox" @bind="archived" disabled="@busy" /> Consultar también papelera (solo historia)</label>}
+        <button class="btn btn-primary" disabled="@busy" @onclick="Refresh">Consultar</button>
+    </div>
+    @if(view is{}v)
+    {
+        var n=v.Summary;
+        <section class="card mb-3"><div class="card-body">
+            <h4>Componente A local · recepciones @v.Year · corte @v.LocalDay.ToString("dd/MM/yyyy")</h4>
+            <p>Recibidas: @n.Received · Sin revisión aplicable: @n.Unreviewed · Evaluables: @n.Evaluable · No evaluables justificadas: @n.NotEvaluable</p>
+            <p>Satisfactorias computables: @n.Satisfactory · No satisfactorias computables: @n.Unsatisfactory · Evaluables con evaluación pendiente/incoherente: @n.PendingResult · No participación verificada entre recibidas: @n.NonParticipation</p>
+            <p><strong>Proporción local: @EqaIndicatorService.Percent(n.Percentage)</strong></p>
+            <ul class="small">
+                <li>Sin recepción informada, por resolver (todos los Year, no se adscriben a esta cohorte): @n.UnresolvedUndatedAll.</li>
+                <li>No recepción justificada con revisión actual (todos los Year, fuera de cohortes recibidas): @n.JustifiedNotReceivedAll.</li>
+                <li>Recepciones futuras del año: @n.Future.</li>
+                <li>Recibidas en papelera/padre ausente o archivadas sin fecha: @n.ArchivedReceived. Deben conciliarse antes de mostrar porcentaje, no se ocultan como cumplimiento.</li>
+            </ul>
+            <p class="mb-0">Las pendientes NO se consideran fallos. El denominador conserva todas las recibidas clasificadas evaluables, pero el porcentaje se oculta hasta resolver evaluación, clasificación y fuentes incompletas. No se asignan rondas al año por el campo Year.</p>
+        </div></section>
+        <p class="small">La lista incluye recepciones del año seleccionado y TODAS las rondas sin fecha real para poder conciliarlas; en estas se muestra Year únicamente como referencia. Las futuras y la papelera no son recibidas computables.</p>
+        <div class="table-responsive" style="max-height:32rem;overflow:auto"><table class="table table-bordered table-sm align-middle">
+            <thead class="table-light sticky-top"><tr><th>Programa / ronda</th><th>Recepción / Year</th><th>Fuente original</th><th>Revisión</th><th>Acciones</th></tr></thead>
+            <tbody>@foreach(var c in v.Rows){<tr>
+                <td>@c.ProgramCode · @c.Number<br />@c.ExternalCode<br /><small>@c.RoundId</small></td>
+                <td>@EqaIndicatorService.Date(c.Receipt)<br /><small>Year guardado: @c.StoredYear</small></td>
+                <td>@c.Status · @c.Outcome<br /><small>Envío: @EqaIndicatorService.Date(c.Submission)</small></td>
+                <td>@c.State@if(c.Draft!=null){<br /><span class="badge bg-warning text-dark">Hay borrador</span>}</td>
+                <td><button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="()=>Select(c)">Ver registro</button>@if(v.CanPrint){<button class="btn btn-sm btn-outline-secondary ms-1" disabled="@busy" @onclick="()=>Export(c.RoundId)">PDF</button>}</td>
+            </tr>}</tbody>
+        </table></div>
+        @if(selected is{}s)
+        {
+            var edit=v.CanEdit&&!s.Archived;
+            <section class="card mt-3"><div class="card-body">
+                <h4>@s.ProgramCode · ronda @s.Number · @s.ExternalCode</h4>
+                <p>@s.State</p>
+                @if(s.Approval!=null){<details class="mb-3"><summary>Consultar revisión aprobada conservada</summary><pre style="white-space:pre-wrap">@EqaRoundReviewService.Describe(s.Approval)</pre></details>}
+                <p class="small">Edición de @(s.Draft!=null?"último borrador":s.Approval!=null?"copia de la aprobación: guardar crea otra entrada":"registro nuevo sin verificar"). No cambia la ronda original. Causas operativas genéricas: deben validarse con el laboratorio, no son un catálogo normativo aprobado. No introducir datos de pacientes.</p>
+                <fieldset disabled="@(!edit||busy)"><div class="row g-3">
+                    <label class="col-md-6">Participación verificada<select class="form-select" @bind="form.Participation">@foreach(var x in Enum.GetValues<EqaParticipation>()){<option value="@x">@EqaRoundReviewService.Participation(x)</option>}</select></label>
+                    <label class="col-md-6">Evaluabilidad<select class="form-select" @bind="form.Evaluability">@foreach(var x in Enum.GetValues<EqaEvaluability>()){<option value="@x">@EqaRoundReviewService.Evaluability(x)</option>}</select></label>
+                    <label class="col-md-6">Causa de no participación<select class="form-select" @bind="form.NonParticipationCause">@foreach(var x in Enum.GetValues<EqaReviewCause>()){<option value="@x">@EqaRoundReviewService.Cause(x)</option>}</select></label>
+                    <label class="col-md-6">Causa de no evaluabilidad<select class="form-select" @bind="form.NonEvaluableCause">@foreach(var x in Enum.GetValues<EqaReviewCause>()){<option value="@x">@EqaRoundReviewService.Cause(x)</option>}</select></label>
+                    <label class="col-md-6">Justificación de no participación<textarea class="form-control" maxlength="6000" @bind="form.NonParticipationReason"></textarea></label>
+                    <label class="col-md-6">Justificación de no evaluabilidad<textarea class="form-control" maxlength="6000" @bind="form.NonEvaluableReason"></textarea></label>
+                    <label class="col-md-6">Criterios y valoración de evaluabilidad<textarea class="form-control" maxlength="6000" @bind="form.CriteriaAndAssessment"></textarea></label>
+                    <label class="col-md-6">Evidencia de participación/ejecución o de su ausencia<textarea class="form-control" maxlength="6000" @bind="form.EvidenceAndExecution"></textarea></label>
+                    <label class="col-md-6">Seguimiento, referencias NC/CAPA o motivo de no precisar acciones<textarea class="form-control" maxlength="6000" @bind="form.FollowUpReferences"></textarea></label>
+                    <label class="col-md-6">Evidencia del Gestor Documental, versión aprobada<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione versión</option>@foreach(var d in v.Documents){<option value="@d.Id">@d.Label</option>}</select></label>
+                    @if(form.EvidenceVersionId.HasValue&&!v.Documents.Any(d=>d.Id==form.EvidenceVersionId)){<p class="text-warning">La versión fijada no está entre las actuales elegibles. No se reemplaza automáticamente.</p>}
+                    <label class="col-12"><input type="checkbox" @bind="form.EvidenceChecked" /> He contrastado la evidencia primaria y la coherencia con la ronda, sin ocultar resultados desfavorables.</label>
+                </div></fieldset>
+                <label class="d-block mt-3">Motivo del alta/cambio, aprobación o retirada<textarea class="form-control" maxlength="2000" @bind="reason" disabled="@busy"></textarea></label>
+                @if(edit){<button class="btn btn-primary mt-2" disabled="@busy" @onclick="Save">Guardar borrador, sin aprobar</button>}
+                @if(v.CanApprove&&!s.Archived&&s.Draft!=null)
+                {
+                    <p class="alert alert-warning mt-3">Se aprueba el borrador GUARDADO, conservando las revisiones anteriores. @if(Unsaved){<span>Hay cambios sin guardar: guárdelos y revise de nuevo.</span>}</p>
+                    <label>Su contraseña actual<input class="form-control" type="password" autocomplete="current-password" @bind="password" disabled="@busy" /></label>
+                    <button class="btn btn-success mt-2" disabled="@(busy||Unsaved)" @onclick="Approve">Aprobar revisión guardada</button>
+                }
+                @if(v.CanWithdraw&&s.Approval!=null)
+                {
+                    <label class="d-block mt-3">Contraseña para retirada administrativa<input class="form-control" type="password" autocomplete="current-password" @bind="withdrawPassword" disabled="@busy" /></label>
+                    <label class="d-block mt-2"><input type="checkbox" @bind="confirmWithdraw" disabled="@busy" /> Confirmo la retirada por error, conservando historia.</label>
+                    <button class="btn btn-outline-danger mt-2" disabled="@(busy||!confirmWithdraw)" @onclick="Withdraw">Retirar revisión actual por error</button>
+                }
+                <details class="mt-4"><summary>Historia íntegra: @s.History.Count entradas</summary>@foreach(var e in s.History.Reverse()){<details class="border rounded p-2 mb-2"><summary>@e.Sequence · @EqaRoundReviewService.Kind(e.Kind) · @e.RecordedByName</summary><pre style="white-space:pre-wrap">@EqaRoundReviewService.Describe(e)</pre></details>}</details>
+            </div></section>
+        }
+    }
+</div>
+@code{
+    private EqaRoundReviewView? view;private EqaRoundReviewCard? selected;private EqaRoundReviewForm form=new();
+    private int year;private bool busy,archived,confirmWithdraw;private string reason="",password="",withdrawPassword="";private string? error,message;
+    private bool Unsaved=>selected?.Draft==null||JsonSerializer.Serialize(form)!=selected.Draft.FormJson;
+    protected override Task OnInitializedAsync(){year=TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")).Year;return Work(Read);}
+    private async Task Read(){view=await Reviews.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,year,archived);if(selected!=null){var c=view.Rows.SingleOrDefault(c=>c.RoundId==selected.RoundId);if(c==null)selected=null;else Select(c);}}
+    private void Select(EqaRoundReviewCard c){selected=c;form=c.Draft!=null?EqaRoundReviewService.Form(c.Draft):c.Approval!=null?EqaRoundReviewService.Form(c.Approval):new();reason=password=withdrawPassword="";confirmWithdraw=false;}
+    private Task Refresh()=>Work(Read);
+    private Task Save()=>Work(async()=>{if(selected==null)return;await Reviews.SaveDraftAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.RoundId,selected.Token,form,reason);await Read();message="Borrador conservado; no se ha modificado la ronda ni aprobado la decisión.";});
+    private Task Approve()=>Work(async()=>{if(selected==null)return;await Reviews.ApproveAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.RoundId,selected.Token,password,reason);await Read();message="Revisión aprobada con evidencia fijada; las anteriores permanecen conservadas.";});
+    private Task Withdraw()=>Work(async()=>{if(selected==null)return;await Reviews.WithdrawAsync((await Authentication.GetAuthenticationStateAsync()).User,selected.RoundId,selected.Token,withdrawPassword,reason);await Read();message="Revisión retirada lógicamente, sin borrar ni reactivar anteriores.";});
+    private Task Export(Guid id)=>Work(async()=>{if(view==null)return;var pdf=await Reviews.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,id,view.Year,view.IncludeArchived);await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> f){if(busy)return;busy=true;error=message=null;try{await f();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="El registro ha cambiado. Actualice y revise antes de repetir.";}catch(UnauthorizedAccessException){error="No dispone de los permisos actuales o la cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"EQA round review error {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{password=withdrawPassword="";busy=false;}}
+}

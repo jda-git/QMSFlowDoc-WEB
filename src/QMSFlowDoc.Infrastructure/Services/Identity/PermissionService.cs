@@ -93,7 +93,9 @@ namespace QMSFlowDoc.Infrastructure.Services.Identity
                 return new PermissionSettingDto(false, false, false, false, false, false);
             }
 
-            var permissions = await (from rp in _context.RolePermissions
+            // A Blazor circuit can outlive an administrative permission change.
+            // Never reuse tracked permission values for an authorization decision.
+            var permissions = await (from rp in _context.RolePermissions.AsNoTracking()
                                      join r in _context.Roles on rp.RoleId equals r.Id
                                      where rp.Section == section && r.Name != null && roleClaims.Contains(r.Name)
                                      select rp).ToListAsync();

@@ -1,0 +1,74 @@
+@using System.Text.Json
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@inject CriticalActivityService Activities
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<CriticalActivitiesContent> Logger
+
+<PageTitle>Actividades técnicas críticas - QMSFlowDoc</PageTitle>
+<div class="container-fluid py-4 px-4">
+    <a href="/staff">Volver a Personal y Formación</a>
+    <h2 class="mt-3">Actividades técnicas críticas</h2>
+    <p><a class="btn btn-outline-primary" href="/staff/i09">I-09 · cobertura crítica provisional</a></p>
+    <div class="alert alert-info">@CriticalActivityService.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(message!=null){<div class="alert alert-success" role="status">@message</div>}
+    <div class="d-flex gap-2 mb-3"><button class="btn btn-outline-primary" disabled="@busy" @onclick="Refresh">Actualizar consulta</button>@if(view?.CanPrint==true){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="()=>Export(null)">PDF inventario completo</button>}</div>
+    @if(view is{}v)
+    {
+        <p>Captura ACTUAL @v.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC; día local @v.LocalDay.ToString("dd/MM/yyyy"). @v.Activities.Count códigos locales, incluidas retiradas. No acredita población completa ni reconstruye cortes históricos.</p>
+        @if(v.Activities.Count==0){<p>Sin actividades técnicas críticas registradas. No equivale a ausencia de actividades críticas del laboratorio.</p>}
+        @foreach(var r in v.Activities)
+        {
+            <details class="border rounded p-3 mb-3"><summary><strong>@r.Code · @r.Requirement.Name</strong> · @(r.Retired?"Retirada":r.DefinitionCurrent?"Requisito actual, validar ámbito/disponibilidad":"Revisión de requisito pendiente")</summary>
+                <pre style="white-space:pre-wrap">@CriticalActivityService.Describe(r.Requirement)</pre>
+                <pre style="white-space:pre-wrap">@CriticalActivityService.SourceText(r.History.Last(e=>e.Kind==CriticalActivityKind.REQUIREMENT_RECORDED))</pre>
+                <p><strong>@r.NominalPeople</strong> personas distintas con evidencia nominal comprobable; mínimo declarado @r.Requirement.MinimumPeople. No es disponibilidad ni porcentaje I-09.</p>
+                <ul>@foreach(var gap in r.Gaps){<li>@gap</li>}</ul>
+                @if(v.CanPrint){<button class="btn btn-outline-secondary btn-sm mb-3" disabled="@busy" @onclick="()=>Export(r.Id)">PDF ficha e historia</button>}
+                <details><summary>Autorizaciones y evaluaciones nominales actuales (no habilitación nueva)</summary><div style="max-height:32rem;overflow:auto">@foreach(var person in r.People){<details class="p-2 border-bottom"><summary>@person.Name · @(person.NominalEvidence?"Evidencia nominal disponible; validar":"Pendiente / no acreditada")</summary><p>Perfil @person.StaffId; cuenta @person.UserId</p><ul>@foreach(var detail in person.Details){<li>@detail</li>}</ul></details>}</div></details>
+                <details class="mt-2"><summary>Historial firmado de requisitos y retiradas</summary>@foreach(var e in r.History.OrderByDescending(e=>e.Sequence)){<details class="p-2 border-bottom"><summary>@e.Sequence · @CriticalActivityService.Kind(e.Kind) · @e.RecordedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC · @e.RecordedByName</summary><p>ID @e.Id; destino @e.TargetEntryId; motivo @e.Reason</p><pre style="white-space:pre-wrap">@CriticalActivityService.DescribeEntry(e)</pre><pre style="white-space:pre-wrap">@CriticalActivityService.EvidenceText(e)</pre><p class="small">Fuente de autorización y competencias fijada en esta entrada:</p><pre style="white-space:pre-wrap">@e.SourceJson</pre></details>}</details>
+            </details>
+        }
+        @if(v.CanRecord)
+        {
+            <h3 class="mt-4">Registrar requisito o nueva revisión</h3>
+            <p>Las entradas firmadas no se editan ni borran. Una revisión conserva todas las anteriores; no concede autorizaciones ni aprueba el indicador.</p>
+            <fieldset class="border rounded p-3" disabled="@busy">
+                <label class="d-block mb-3">Actividad<select class="form-select" @bind="selected" @bind:after="Select"><option value="">Nueva actividad</option>@foreach(var r in v.Activities){<option value="@r.Id">@r.Code · @r.Requirement.Name @(r.Retired?"(retirada; reactivación solo admin)":"")</option>}</select></label>
+                <label class="d-block mb-3">Operación<select class="form-select" @bind="kind" @bind:after="ResetOperation"><option value="@CriticalActivityKind.REQUIREMENT_RECORDED">Registrar requisito / nueva revisión</option>@if(v.CanRetire&&selected.HasValue&&v.Activities.Any(r=>r.Id==selected&&!r.Retired)){<option value="@CriticalActivityKind.RETIRED">Retirar actividad (solo admin)</option>}</select></label>
+                @if(kind==CriticalActivityKind.REQUIREMENT_RECORDED)
+                {
+                    <label class="d-block mb-3">Código único de actividad (inmutable)<input class="form-control" maxlength="80" readonly="@selected.HasValue" @bind="form.Code" /></label>
+                    <label class="d-block mb-3">Nombre técnico<input class="form-control" maxlength="300" @bind="form.Name" /></label>
+                    <label class="d-block mb-3">Ámbito, criticidad y criterios aplicables (procedimiento/panel/equipo; validar la correspondencia)<textarea class="form-control" maxlength="5000" @bind="form.ScopeAndCriticality"></textarea></label>
+                    <label class="d-block mb-3">Autorización técnica requerida<select class="form-select" @bind="form.AuthorizationId"><option value="">Seleccione autorización del catálogo</option>@foreach(var a in v.Authorizations){<option value="@a.Id">@a.Label</option>}</select></label>
+                    @if(v.CatalogSources.SingleOrDefault(a=>a.AuthorizationId==form.AuthorizationId) is{}source){<p>Competencias vinculadas actualmente: @(source.Competencies.Count==0?"NINGUNA: brecha de configuración; no se inferirá competencia desde el cargo":string.Join("; ",source.Competencies.Select(c=>c.Code+" · "+c.Name+(c.Active?"":" (inactiva)")))). Si cambia el catálogo, el requisito requerirá nueva revisión.</p>}
+                    <label class="d-block mb-3">Mínimo de personas distintas (1-1000, límite técnico)<input type="number" min="1" max="1000" class="form-control" @bind="form.MinimumPeople" /></label>
+                    <label class="d-block mb-3"><input type="checkbox" @bind="form.DistinctBackupRequired" /> Requiere suplencia distinta del titular (según requisito local)</label>
+                    <div class="row mb-3"><label class="col-md-6">Titular técnico<select class="form-select" @bind="form.PrimaryStaffId"><option value="">Sin asignar: brecha visible</option>@foreach(var person in v.Staff){<option value="@person.Id">@person.Label</option>}</select></label><label class="col-md-6">Suplente<select class="form-select" @bind="form.BackupStaffId"><option value="">Sin asignar</option>@foreach(var person in v.Staff){<option value="@person.Id">@person.Label</option>}</select></label></div>
+                    <div class="row mb-3"><label class="col-md-6">Efecto declarado (no futuro)<input type="date" class="form-control" @bind="form.EffectiveFrom" /></label><label class="col-md-6">Revisión prevista<input type="date" class="form-control" @bind="form.ReviewDue" /></label></div>
+                }
+                <label class="d-block mb-3">Evidencia en gestor documental (actual, aprobada y en vigor)<select class="form-select" @bind="form.EvidenceVersionId"><option value="">Seleccione evidencia</option>@foreach(var doc in v.Documents){<option value="@doc.Id">@doc.Label</option>}</select></label>
+                <label class="d-block mb-3">Responsable, seguimiento y acciones para resolver brechas<textarea class="form-control" maxlength="4000" @bind="form.FollowUpAndOwner"></textarea></label>
+                <label class="d-block mb-3">Motivo de esta entrada<textarea class="form-control" maxlength="2000" @bind="reason"></textarea></label>
+                <label class="d-block mb-3">Contraseña de su cuenta actual<input type="password" class="form-control" autocomplete="current-password" @bind="password" @bind:event="oninput" /></label>
+                <button class="btn btn-primary" @onclick="Record">Firmar y registrar (no concede habilitación)</button>
+            </fieldset>
+        }
+    }
+</div>
+@code{
+    private CriticalActivityView? view;private bool busy;private string? error,message;private Guid? selected;private CriticalActivityKind kind;private CriticalActivityForm form=new();private string password="",reason="";
+    protected override Task OnInitializedAsync()=>Work(Load);
+    private async Task Load(){view=await Activities.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User);selected=null;kind=CriticalActivityKind.REQUIREMENT_RECORDED;form=new(){EffectiveFrom=view.LocalDay};password="";reason="";}
+    private void Select(){kind=CriticalActivityKind.REQUIREMENT_RECORDED;ResetOperation();}
+    private void ResetOperation(){password="";reason="";form=kind==CriticalActivityKind.REQUIREMENT_RECORDED&&selected.HasValue&&view?.Activities.SingleOrDefault(r=>r.Id==selected) is{}r?JsonSerializer.Deserialize<CriticalActivityForm>(JsonSerializer.Serialize(r.Requirement))!:new(){EffectiveFrom=view?.LocalDay};}
+    private Task Refresh()=>Work(Load);
+    private Task Record()=>Work(async()=>{if(view==null)return;var r=view.Activities.SingleOrDefault(r=>r.Id==selected);try{await Activities.RecordAsync((await Authentication.GetAuthenticationStateAsync()).User,selected,r?.Token??Guid.Empty,CriticalActivityService.Fingerprint(view),kind,form,password,reason);}finally{password="";}await Load();message="Entrada firmada conservada. No se han cambiado autorizaciones ni calculado I-09.";});
+    private Task Export(Guid? id)=>Work(async()=>{if(view==null)return;var pdf=await Activities.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,id,CriticalActivityService.Fingerprint(view));await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(pdf.Bytes),pdf.FileName,"application/pdf");});
+    private async Task Work(Func<Task> action){if(busy)return;busy=true;error=null;message=null;try{await action();}catch(DocumentWorkflowException ex){error=ex.Message;}catch(DbUpdateConcurrencyException){error="Cambió la fuente o el requisito: actualice la consulta antes de decidir.";}catch(UnauthorizedAccessException){error="No dispone de permisos vigentes o su cuenta está bloqueada.";}catch(Exception ex){var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"Critical activities {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}finally{busy=false;}}
+}

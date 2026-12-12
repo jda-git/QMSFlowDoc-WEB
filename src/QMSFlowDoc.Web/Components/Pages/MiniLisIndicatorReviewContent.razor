@@ -1,0 +1,74 @@
+@using QMSFlowDoc.Web.Services
+@using QMSFlowDoc.Application.Services.Documents
+@using Microsoft.EntityFrameworkCore
+@inject MiniLisIndicatorReviewService Reviews
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<MiniLisIndicatorReviewContent> Logger
+
+<PageTitle>MiniLIS · revisión por indicador - QMSFlowDoc</PageTitle>
+<div class="container py-4">
+    <a href="/quality/minilis-packages">Volver a recibos MiniLIS</a>
+    <h2 class="mt-3">MiniLIS · aportación por indicador</h2>
+    <div class="alert alert-warning">@MiniLisIndicatorReviewCatalog.Scope</div>
+    @if(error!=null){<div class="alert alert-danger" role="alert">@error</div>}
+    @if(view is{}v)
+    {
+        <p>Periodo de origen <strong>@v.From.ToString("dd/MM/yyyy") a @v.To.ToString("dd/MM/yyyy")</strong>; consulta @v.CaptureUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. No se fuerza un mes ni se suman intervalos.</p>
+        <p>Recibo @v.ReceiptId · @v.ReceiptSigner · @v.ReceiptSignedUtc.ToString("dd/MM/yyyy HH:mm:ss") UTC. MiniLIS @v.SourceVersion, lector @v.ParserVersion, reglas @MiniLisIndicatorReviewCatalog.Version.</p>
+        <p class="text-break">Huella de paquete @v.PackageFingerprint</p>
+        <div class="d-flex flex-wrap gap-3 mb-3">
+            <button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Work(Load)">Actualizar revisión</button>
+            @if(v.CanPrint){<button class="btn btn-outline-secondary" disabled="@busy" @onclick="Export">PDF revisión por indicador</button>}
+            <a class="btn btn-outline-secondary" href="/quality/indicator-sources">Consultar/registrar contratos y evidencia</a>
+        </div>
+        @if(v.Overlaps.Count>0){<div class="alert alert-warning">Otros recibos solapados: @v.Overlaps.Count. No sumar ni reemplazar automáticamente.</div>}
+        <details class="mb-3"><summary>Privacidad y controles fijados al recibir</summary><ul>@foreach(var issue in v.Issues){<li>@issue.Code: @issue.Message</li>}</ul></details>
+        @foreach(var i in v.Indicators)
+        {
+            <section class="card mb-4"><div class="card-body">
+                <h3>@i.Code · @i.Name</h3>
+                <p style="white-space:pre-wrap"><strong>Contrato de referencia:</strong> @MiniLisIndicatorReviewService.ContractText(i.Contract)</p>
+                @if(i.Contract.Gaps.Count>0){<ul>@foreach(var gap in i.Contract.Gaps){<li>@gap</li>}</ul>}
+                <p class="text-break"><strong>Evidencia fijada al registrar el contrato:</strong> @i.Contract.Evidence</p>
+                <details class="mb-3"><summary>Campos exigidos por el contrato técnico del indicador</summary><p>@i.RequiredMapping</p></details>
+                <div class="table-responsive"><table class="table table-bordered align-top"><thead><tr><th scope="col">Componente</th><th scope="col">Datos declarados; no resultado institucional</th><th scope="col">Pendiente de conciliar</th></tr></thead><tbody>
+                    @foreach(var c in i.Components)
+                    {
+                        <tr><th scope="row">@c.Rule.Name</th><td><p>@c.Rule.Contribution</p>
+                            @if(c.Declared.Count==0){<p>Sin métrica equivalente declarada.</p>}
+                            @foreach(var m in c.Declared){<p>@m.Code · @MiniLisPackageParser.MetricText(m)</p>}
+                            @if(c.Observed.Length>0){<p>@c.Observed</p>}
+                        </td><td>@c.Rule.Missing</td></tr>
+                    }
+                </tbody></table></div>
+                <p class="mb-0"><strong>No calculable como indicador institucional desde este recibo.</strong> Completar y contrastar fuente, evidencia y contrato. No hay aceptación ni aprobación automática.</p>
+            </div></section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ReceiptId { get; set; }
+    private MiniLisIndicatorReviewView? view;
+    private bool busy;
+    private string? error;
+    protected override Task OnParametersSetAsync()=>Work(Load);
+    private async Task Load(){view=null;view=await Reviews.ReadAsync((await Authentication.GetAuthenticationStateAsync()).User,ReceiptId);}
+    private Task Export()=>Work(async()=>
+    {
+        if(view==null)return;
+        var result=await Reviews.ExportAsync((await Authentication.GetAuthenticationStateAsync()).User,ReceiptId,view.Fingerprint);
+        await JS.InvokeVoidAsync("downloadBase64File",Convert.ToBase64String(result.Bytes),result.FileName,"application/pdf");
+    });
+    private async Task Work(Func<Task> action)
+    {
+        if(busy)return;busy=true;error=null;
+        try{await action();}
+        catch(DocumentWorkflowException ex){view=null;error=ex.Message;}
+        catch(DbUpdateConcurrencyException){view=null;error="Cambió el recibo, contrato o evidencia. Actualice la revisión antes de exportar.";}
+        catch(UnauthorizedAccessException){view=null;error="Sin permisos vigentes para consultar o exportar esta revisión.";}
+        catch(Exception ex){view=null;var id=Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();Logger.LogError(ex,"MiniLIS component review {IncidentId}",id);error=$"No se pudo completar la operación. Incidencia: {id}.";}
+        finally{busy=false;}
+    }
+}

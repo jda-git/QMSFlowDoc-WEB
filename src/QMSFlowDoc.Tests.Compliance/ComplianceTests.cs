@@ -757,7 +757,12 @@ namespace QMSFlowDoc.Tests.Compliance
             var keyNormalizer = new UpperInvariantLookupNormalizer();
             var errors = new IdentityErrorDescriber();
             return new UserManager<ApplicationUser>(
-                userStore, options, passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, null, new DummyLogger());
+                userStore, options, passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, new EmptyServiceProvider(), new DummyLogger());
+        }
+
+        private sealed class EmptyServiceProvider : IServiceProvider
+        {
+            public object? GetService(Type serviceType) => null;
         }
 
         private class DummyLogger : ILogger<UserManager<ApplicationUser>>, IDisposable

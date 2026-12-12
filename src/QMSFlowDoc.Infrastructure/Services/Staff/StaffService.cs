@@ -91,7 +91,7 @@ public class StaffService : IStaffService
                 t.TrainingActivityId,
                 t.TrainingActivity?.Title ?? "Actividad",
                 t.TrainingActivity?.Provider ?? "",
-                t.CompletionDate ?? DateTime.Today,
+                t.CompletionDate,
                 t.TrainingActivity?.Hours ?? 0,
                 t.Result
             )).ToList();
@@ -426,7 +426,7 @@ public class StaffService : IStaffService
         }
     }
 
-    private async Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
+    private Task LogAuditAsync(string action, string entityType, Guid? entityId, string details, Guid? userId, string? username)
     {
         var audit = new AuditLog
         {
@@ -442,6 +442,7 @@ public class StaffService : IStaffService
             Result = "Success"
         };
         _context.AuditLogs.Add(audit);
+        return Task.CompletedTask; // Queue only; never commit independently from the business change.
     }
 
     public async Task GrantAuthorizationAsync(GrantAuthorizationRequest request)
@@ -466,7 +467,6 @@ public class StaffService : IStaffService
         };
 
         _context.StaffAuthorizations.Add(auth);
-        await _context.SaveChangesAsync();
         await LogAuditAsync("CREATE", "StaffAuthorization", auth.Id, $"Autorización concedida para {request.TaskName}", request.GrantedByUserId, null);
         await _context.SaveChangesAsync();
     }

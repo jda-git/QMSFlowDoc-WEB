@@ -1,0 +1,163 @@
+@page "/improvement/processes"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Web.Services
+@inject ProcessMapService Records
+@inject ProcessMapPdfService PdfReports
+@inject AuthenticationStateProvider Authentication
+@inject ILogger<ProcessMaps> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Mapa de procesos - QMSFlowDoc</PageTitle>
+<section class="p-3">
+    <div class="d-flex justify-content-between gap-3 flex-wrap mb-3"><div><h3 class="fw-bold">Mapa y matriz de procesos</h3><p class="text-muted mb-1">ANX-CIT-GEN-002-02 · Procesos, responsables, PNT, evidencias e indicadores.</p><a href="/improvement">Mejora Continua</a></div>@if (actor?.Permissions.CanCreate == true) { <button class="btn btn-primary align-self-start" disabled="@busy" @onclick="NewMap">Nuevo mapa</button> }</div>
+    <div class="alert alert-info small">La matriz no sustituye los registros de ejecución. Referencie códigos y repositorios (LIS/HCE, FCS, registros de calidad), sin introducir datos de pacientes ni resultados clínicos. Los indicadores externos se identifican, pero no se calculan automáticamente.</div>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (message is not null) { <div class="alert alert-success" role="status">@message</div> }
+    @if (actor?.Permissions.CanRead != true) { <div class="alert alert-warning">No dispone de permiso para consultar el mapa de procesos.</div> }
+    else
+    {
+        <fieldset disabled="@busy" class="border-0 p-0">
+        <div class="d-flex gap-3 flex-wrap align-items-end mb-3"><div class="flex-grow-1"><label class="form-label" for="process-search">Buscar mapa o proceso</label><input id="process-search" class="form-control" maxlength="200" @bind="search" @bind:event="oninput" /></div><label class="mb-2"><input class="form-check-input me-2" type="checkbox" @bind="includeHistory" />Incluir mapas sustituidos, obsoletos o anulados</label>@if (actor.Permissions.CanPrint) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF listado</button> }</div>
+        @if (maps.Any(m => m.Status == ProcessMapStatus.APPROVED && ProcessMapData.NextReview(m).Date < DateTime.Today)) { <div class="alert alert-warning">Hay mapas con revisión vencida. Compruebe también las acciones pendientes en sus revisiones.</div> }
+        @if (maps.SelectMany(m => m.Reviews).Any(r => !r.IsAnnulled && r.Decision == ProcessReviewDecision.CHANGES_REQUIRED && !r.ActionsCompletedAt.HasValue)) { <div class="alert alert-warning">Hay acciones de revisión pendientes, incluidas las de versiones anteriores. Active el historial para consultar y cerrar sus seguimientos; aprobar una matriz nueva no cierra automáticamente esas acciones.</div> }
+        <div class="table-responsive border rounded mb-4" style="max-height:450px;overflow:auto"><table class="table table-hover align-middle mb-0"><thead class="table-light sticky-top"><tr><th>Mapa / versión</th><th>Procesos</th><th>Estado</th><th>Próxima revisión</th><th>Acciones pendientes</th><th></th></tr></thead><tbody>
+        @foreach (var item in FilteredMaps) { <tr><td>@item.Title<br /><small>@item.MapNumber / v@item.Version</small></td><td>@ProcessMapData.Rows(item).Count</td><td>@ProcessMapData.Status(item)</td><td>@ProcessMapData.NextReview(item).ToString("dd/MM/yyyy")</td><td>@item.Reviews.Count(r => !r.IsAnnulled && r.Decision == ProcessReviewDecision.CHANGES_REQUIRED && !r.ActionsCompletedAt.HasValue)</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(item.Id)">Ver matriz</button></td></tr> }
+        @if (!FilteredMaps.Any()) { <tr><td colspan="6" class="p-4 text-center text-muted">No hay mapas para este filtro.</td></tr> }
+        </tbody></table></div>
+
+        @if (showEditor)
+        {
+            <div class="card mb-4"><div class="card-body"><h4>@(model.Id == Guid.Empty ? "Nuevo mapa en borrador" : $"Editar {model.MapNumber} / v{model.Version}")</h4>
+                <div class="row g-3 mb-3"><div class="col-md-8"><label class="form-label" for="map-title">Título</label><input id="map-title" class="form-control" maxlength="200" @bind="model.Title" /></div><div class="col-md-4"><label class="form-label" for="map-start">Entrada en vigor</label><input id="map-start" class="form-control" type="date" @bind="model.EffectiveFrom" /></div><div class="col-md-8"><label class="form-label" for="map-scope">Alcance</label><textarea id="map-scope" class="form-control" maxlength="4000" rows="2" @bind="model.Scope"></textarea></div><div class="col-md-4"><label class="form-label" for="map-due">Revisión inicial (máximo anual)</label><input id="map-due" class="form-control" type="date" @bind="model.InitialReviewDueDate" /></div><div class="col-12"><label class="form-label" for="map-graph">Mapa gráfico / anexo del Gestor Documental (opcional)</label><select id="map-graph" class="form-select" @bind="model.GraphDocumentVersionId"><option value="">Sin anexo gráfico</option>@DocumentOptions(model.GraphDocumentVersionId)</select></div></div>
+                <h5>Procesos de esta versión (@rows.Count)</h5><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Código</th><th>Proceso</th><th>Categoría</th><th></th></tr></thead><tbody>@for (var index = 0; index < rows.Count; index++) { var rowIndex = index; <tr><td>@rows[index].Code</td><td>@rows[index].Name</td><td>@ProcessMapData.Category(rows[index].Category)</td><td><button class="btn btn-sm btn-outline-primary me-1" @onclick="() => editRowIndex = rowIndex">Editar fila</button><button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveRow(rowIndex)">Quitar del borrador</button></td></tr> }</tbody></table></div><button class="btn btn-outline-primary btn-sm mb-3" @onclick="AddRow">Añadir proceso</button>
+                @if (EditingRow is { } row)
+                {
+                    <div class="border rounded bg-light p-3 mb-3"><h5>Datos de la fila seleccionada</h5><div class="row g-3">
+                        <div class="col-md-3"><label class="form-label" for="process-code">Código</label><input id="process-code" class="form-control" maxlength="80" placeholder="PE-01, PA-01..." @bind="row.Code" /></div><div class="col-md-6"><label class="form-label" for="process-name">Nombre</label><input id="process-name" class="form-control" maxlength="200" @bind="row.Name" /></div><div class="col-md-3"><label class="form-label" for="process-category">Categoría</label><select id="process-category" class="form-select" @bind="row.Category">@foreach (var category in Enum.GetValues<ProcessCategory>()) { <option value="@category">@ProcessMapData.Category(category)</option> }</select></div>
+                        <div class="col-md-6"><label class="form-label" for="process-owner">Responsable</label><select id="process-owner" class="form-select" @bind="row.OwnerStaffId"><option value="">Pendiente de asignar</option>@foreach (var person in staff) { <option value="@person.Id">@person.Name</option> }</select></div><div class="col-md-6"><label class="form-label" for="process-pnt">PNT rector (versión aprobada)</label><select id="process-pnt" class="form-select" @bind="row.GoverningDocumentVersionId"><option value="">Pendiente de vincular</option>@DocumentOptions(row.GoverningDocumentVersionId)</select></div>
+                        <div class="col-md-6"><label class="form-label" for="process-input">Entradas</label><textarea id="process-input" class="form-control" maxlength="4000" rows="2" @bind="row.Inputs"></textarea></div><div class="col-md-6"><label class="form-label" for="process-output">Salidas</label><textarea id="process-output" class="form-control" maxlength="4000" rows="2" @bind="row.Outputs"></textarea></div>
+                        <div class="col-md-6"><label class="form-label" for="process-interfaces">Interfaces e interacciones</label><textarea id="process-interfaces" class="form-control" maxlength="4000" rows="2" placeholder="LIS, recepción, adquisición, repositorio FCS, informe..." @bind="row.Interfaces"></textarea></div><div class="col-md-6"><label class="form-label" for="process-risks">Riesgos y controles esenciales</label><textarea id="process-risks" class="form-control" maxlength="4000" rows="2" @bind="row.RisksAndControls"></textarea></div>
+                        <div class="col-12"><label class="form-label" for="process-evidence">Registros/evidencias concretas y repositorio original</label><textarea id="process-evidence" class="form-control" maxlength="4000" rows="2" placeholder="Código REG, tipo de evidencia y sistema donde se conserva; no copiar datos clínicos." @bind="row.EvidenceReferences"></textarea></div>
+                        <div class="col-md-6"><label class="form-label" for="process-doc-filter">Documentos asociados: buscar</label><input id="process-doc-filter" class="form-control mb-2" @bind="documentSearch" @bind:event="oninput" /><div class="border rounded bg-white p-2" style="max-height:180px;overflow:auto">@foreach (var oldId in row.RelatedDocumentVersionIds.Where(id => !documents.Any(d => d.Id == id)).ToList()) { <label class="d-block small text-warning"><input type="checkbox" class="form-check-input me-2" checked @onchange="e => Toggle(row.RelatedDocumentVersionIds, oldId, e)" />Versión anterior / no disponible: @oldId (desmarcar para retirar)</label> }@foreach (var doc in documents.Where(d => d.Label.Contains(documentSearch, StringComparison.CurrentCultureIgnoreCase))) { <label class="d-block small mb-1"><input type="checkbox" class="form-check-input me-2" checked="@row.RelatedDocumentVersionIds.Contains(doc.Id)" @onchange="e => Toggle(row.RelatedDocumentVersionIds, doc.Id, e)" />@doc.Label</label> }</div></div>
+                        <div class="col-md-6"><label class="form-label">Indicadores registrados en QMS</label><div class="border rounded bg-white p-2" style="max-height:220px;overflow:auto">@foreach (var oldId in row.IndicatorIds.Where(id => !indicators.Any(i => i.Id == id)).ToList()) { <label class="d-block small text-warning"><input type="checkbox" class="form-check-input me-2" checked @onchange="e => Toggle(row.IndicatorIds, oldId, e)" />Indicador no disponible: @oldId (desmarcar para retirar)</label> }@foreach (var indicator in indicators) { <label class="d-block small mb-1"><input type="checkbox" class="form-check-input me-2" checked="@row.IndicatorIds.Contains(indicator.Id)" @onchange="e => Toggle(row.IndicatorIds, indicator.Id, e)" />@indicator.Label</label> } @if (!indicators.Any()) { <span class="text-muted small">Aún no hay indicadores registrados.</span> }</div></div>
+                        <div class="col-12"><label class="form-label" for="process-ind-external">Indicadores externos / justificación de no aplicación</label><textarea id="process-ind-external" class="form-control" maxlength="4000" rows="2" placeholder="Ej.: IND-CIT-EVAL-001 I-02, TAT en LIS. Si no aplica indicador, justificarlo." @bind="row.ExternalIndicatorReferences"></textarea></div>
+                    </div></div>
+                }
+                <label class="form-label" for="map-change">Motivo del alta o modificación</label><textarea id="map-change" class="form-control mb-3" maxlength="2000" rows="2" @bind="changeReason"></textarea><button class="btn btn-primary" @onclick="SaveAsync">Guardar borrador</button><button class="btn btn-outline-secondary ms-2" @onclick="() => showEditor = false">Cancelar edición</button>
+            </div></div>
+        }
+
+        @if (selected is not null && !showEditor)
+        {
+            <div class="card mb-4"><div class="card-body"><div class="d-flex justify-content-between flex-wrap gap-3"><div><h4>@selected.Title</h4><p>@selected.MapNumber / v@selected.Version · @ProcessMapData.Status(selected)</p></div>@if (actor.Permissions.CanPrint) { <button class="btn btn-outline-primary align-self-start" @onclick="() => ExportAsync(null)">PDF de la matriz completa</button> }</div><p style="white-space:pre-wrap">@selected.Scope</p><p class="small">En vigor: @selected.EffectiveFrom.ToString("dd/MM/yyyy") · Próxima revisión: @ProcessMapData.NextReview(selected).ToString("dd/MM/yyyy") · Aprobado por: @(selected.ApprovedByName ?? "Pendiente")</p>
+                @foreach (var row in ProcessMapData.Rows(selected))
+                {
+                    <details class="border rounded p-3 mb-2"><summary><strong>@row.Code - @row.Name</strong> · @ProcessMapData.Category(row.Category) · @row.OwnerName</summary><dl class="row mt-3"><dt class="col-md-3">Entradas / salidas</dt><dd class="col-md-9" style="white-space:pre-wrap">@row.Inputs<br />@row.Outputs</dd><dt class="col-md-3">Interfaces</dt><dd class="col-md-9" style="white-space:pre-wrap">@row.Interfaces</dd><dt class="col-md-3">Riesgos y controles</dt><dd class="col-md-9" style="white-space:pre-wrap">@row.RisksAndControls</dd><dt class="col-md-3">Registros y repositorios</dt><dd class="col-md-9" style="white-space:pre-wrap">@row.EvidenceReferences</dd><dt class="col-md-3">PNT / documentos fijados</dt><dd class="col-md-9 text-break" style="white-space:pre-wrap">@(row.DocumentsSnapshot ?? "Pendientes de aprobación")</dd><dt class="col-md-3">Indicadores QMS</dt><dd class="col-md-9 text-break" style="white-space:pre-wrap">@row.IndicatorsSnapshot</dd><dt class="col-md-3">Indicadores externos</dt><dd class="col-md-9" style="white-space:pre-wrap">@row.ExternalIndicatorReferences</dd></dl></details>
+                }
+                <details class="mt-3"><summary>Control de la versión y anexo</summary><p class="text-break mt-2" style="white-space:pre-wrap">@selected.GraphEvidenceSnapshot</p><p>Alta: @selected.CreatedByName · @selected.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Motivo: @selected.ChangeReason<br />Aprobación: @selected.ApprovedByName · @selected.ApprovedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />@selected.ApprovalNotes<br />Retirada/sustitución: @selected.EndedByName · @selected.EndReason</p></details>
+                @if (selected.Status == ProcessMapStatus.DRAFT && actor.Permissions.CanEdit) { <button class="btn btn-outline-primary mt-3" @onclick="EditMap">Editar borrador</button> }
+                @if (selected.Status is ProcessMapStatus.DRAFT or ProcessMapStatus.APPROVED)
+                {
+                    <hr /><label class="form-label" for="map-action-reason">Justificación de aprobación / nueva versión / retirada</label><textarea id="map-action-reason" class="form-control mb-2" maxlength="2000" rows="2" @bind="actionReason"></textarea>
+                    @if (actor.Permissions.CanApprove || actor.IsAdmin) { <label class="form-label" for="map-password">Su contraseña actual</label><input id="map-password" class="form-control mb-3" type="password" autocomplete="current-password" style="max-width:360px" @bind="mapPassword" /> }
+                    <div class="d-flex flex-wrap gap-2">@if (selected.Status == ProcessMapStatus.DRAFT && actor.Permissions.CanApprove) { <button class="btn btn-success" @onclick="ApproveAsync">Aprobar matriz</button> } @if (selected.Status == ProcessMapStatus.APPROVED && actor.Permissions.CanCreate) { <button class="btn btn-primary" @onclick="NewVersionAsync">Crear nueva versión</button> } @if (selected.Status == ProcessMapStatus.APPROVED && actor.Permissions.CanApprove) { <button class="btn btn-outline-warning" @onclick="() => EndAsync(false)">Pasar a obsoleto</button> } @if (actor.IsAdmin && actor.Permissions.CanDelete) { <button class="btn btn-outline-danger" @onclick="() => EndAsync(true)">Anular conservando historial</button> }</div>
+                }
+            </div></div>
+
+            @if (selected.Status == ProcessMapStatus.APPROVED && actor.Permissions.CanApprove)
+            {
+                <div class="card mb-4"><div class="card-body"><h4>Revisión periódica del mapa</h4><p class="text-muted small">Registra la comprobación sin modificar la matriz aprobada. Si cambian PNT, responsables o definiciones de indicadores, seleccione “Requiere cambios”.</p><div class="row g-3">
+                    <div class="col-md-3"><label class="form-label" for="review-date">Fecha de revisión</label><input id="review-date" class="form-control" type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="reviewModel.ReviewDate" @bind:after="ReviewDateChanged" /></div><div class="col-md-6"><label class="form-label" for="review-participants">Participantes</label><input id="review-participants" class="form-control" maxlength="2000" @bind="reviewModel.Participants" /></div><div class="col-md-3"><label class="form-label" for="review-next">Próxima revisión (máximo anual)</label><input id="review-next" class="form-control" type="date" @bind="reviewModel.NextReviewDate" /></div>
+                    <div class="col-md-4"><label class="form-label" for="review-decision">Decisión</label><select id="review-decision" class="form-select" @bind="reviewModel.Decision" @bind:after="ReviewDecisionChanged"><option value="@ProcessReviewDecision.NO_CHANGES">Sin cambios</option><option value="@ProcessReviewDecision.CHANGES_REQUIRED">Requiere cambios / acciones</option></select></div><div class="col-md-8"><label class="form-label" for="review-conclusions">Conclusiones / elementos comprobados</label><textarea id="review-conclusions" class="form-control" maxlength="8000" rows="3" @bind="reviewModel.Conclusions"></textarea></div>
+                    @if (reviewModel.Decision == ProcessReviewDecision.CHANGES_REQUIRED) { <div class="col-md-6"><label class="form-label" for="review-actions">Acciones derivadas</label><textarea id="review-actions" class="form-control" maxlength="8000" rows="2" @bind="reviewModel.ActionPlan"></textarea></div><div class="col-md-3"><label class="form-label" for="review-owner">Responsable de las acciones</label><select id="review-owner" class="form-select" @bind="reviewModel.ActionOwnerStaffId"><option value="">Seleccione</option>@foreach (var person in staff) { <option value="@person.Id">@person.Name</option> }</select></div><div class="col-md-3"><label class="form-label" for="review-due">Plazo de las acciones</label><input id="review-due" class="form-control" type="date" @bind="reviewModel.ActionDueDate" /></div> }
+                    <div class="col-md-8"><label class="form-label" for="review-evidence">Acta / evidencia controlada (opcional)</label><select id="review-evidence" class="form-select" @bind="reviewModel.EvidenceDocumentVersionId"><option value="">Constancia nativa QMS</option>@DocumentOptions(reviewModel.EvidenceDocumentVersionId)</select></div><div class="col-md-4"><label class="form-label" for="review-password">Su contraseña actual</label><input id="review-password" class="form-control" type="password" autocomplete="current-password" @bind="reviewPassword" /></div>
+                </div><button class="btn btn-success mt-3" @onclick="SaveReviewAsync">Confirmar revisión</button></div></div>
+            }
+
+            <div class="card"><div class="card-body"><h4>Revisiones y seguimiento (@selected.Reviews.Count)</h4>
+                @foreach (var review in selected.Reviews.OrderByDescending(r => r.ReviewDate).ThenByDescending(r => r.ConfirmedAt))
+                {
+                    <details class="border rounded p-3 mb-2"><summary>@review.ReviewNumber · @review.ReviewDate.ToString("dd/MM/yyyy") · @(review.IsAnnulled ? "ANULADA" : ProcessMapPdfService.Decision(review.Decision))</summary><div class="mt-3"><p>Participantes: @review.Participants<br />Confirmado por: @review.ConfirmedByName<br />Próxima revisión: @review.NextReviewDate.ToString("dd/MM/yyyy")</p><p style="white-space:pre-wrap">@review.Conclusions</p><p style="white-space:pre-wrap">@review.ActionPlan</p><p>Responsable: @(review.ActionOwnerName ?? "No aplica") · Plazo: @(review.ActionDueDate?.ToString("dd/MM/yyyy") ?? "No aplica")<br />Cierre de acciones: @(review.ActionsCompletedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "No consta") · @review.ActionsCompletedByName</p><p style="white-space:pre-wrap">@review.EffectivenessReview</p><p class="text-break small" style="white-space:pre-wrap">@review.ReviewedVersionSnapshot<br />@review.EvidenceSnapshot</p>@if (review.IsAnnulled) { <p class="text-danger">Anulada por @review.AnnulledByName: @review.AnnulmentReason</p> }<div class="d-flex flex-wrap gap-2">@if (actor.Permissions.CanPrint) { <button class="btn btn-outline-primary btn-sm" @onclick="() => ExportAsync(review.Id)">PDF de revisión</button> } @if (!review.IsAnnulled && review.Decision == ProcessReviewDecision.CHANGES_REQUIRED && !review.ActionsCompletedAt.HasValue && actor.Permissions.CanApprove) { <button class="btn btn-outline-success btn-sm" @onclick="() => BeginReviewAction(review, false)">Comprobar eficacia / cerrar acciones</button> } @if (!review.IsAnnulled && actor.IsAdmin && actor.Permissions.CanDelete) { <button class="btn btn-outline-danger btn-sm" @onclick="() => BeginReviewAction(review, true)">Anular revisión</button> }</div></div></details>
+                }
+                @if (!selected.Reviews.Any()) { <p class="text-muted">Sin revisiones periódicas registradas.</p> }
+                @if (reviewAction is not null)
+                {
+                    <div class="bg-light border rounded p-3 mt-3"><h5>@(annulReview ? "Anular revisión conservando historial" : "Cerrar acciones con comprobación de eficacia")</h5><p>@reviewAction.ReviewNumber</p><label class="form-label" for="review-operation">@(annulReview ? "Motivo de anulación" : "Comprobación de eficacia y referencias a las evidencias de cierre")</label><textarea id="review-operation" class="form-control mb-2" maxlength="8000" rows="3" @bind="reviewActionText"></textarea><label class="form-label" for="review-operation-password">Su contraseña actual</label><input id="review-operation-password" class="form-control mb-3" type="password" autocomplete="current-password" style="max-width:360px" @bind="reviewActionPassword" /><button class="btn btn-primary" @onclick="CompleteReviewActionAsync">Confirmar</button><button class="btn btn-outline-secondary ms-2" @onclick="() => reviewAction = null">Cancelar</button></div>
+                }
+            </div></div>
+        }
+        </fieldset>
+    }
+</section>
+
+@code {
+    private ControlledRecordActor? actor;
+    private List<ProcessMapRecord> maps = new();
+    private List<OrganizationStaffOption> staff = new();
+    private List<ProcessDocumentOption> documents = new();
+    private List<ProcessIndicatorOption> indicators = new();
+    private ProcessMapRecord? selected;
+    private ProcessMapRecord model = new();
+    private List<ProcessMapRow> rows = new();
+    private ProcessMapReview reviewModel = new();
+    private ProcessMapReview? reviewAction;
+    private int editRowIndex;
+    private bool busy, showEditor, includeHistory, annulReview;
+    private string search = "", documentSearch = "", changeReason = "", actionReason = "", reviewActionText = "";
+    private string? error, message, mapPassword, reviewPassword, reviewActionPassword;
+    private ProcessMapRow? EditingRow => editRowIndex >= 0 && editRowIndex < rows.Count ? rows[editRowIndex] : null;
+    private IEnumerable<ProcessMapRecord> FilteredMaps => maps.Where(m => (includeHistory || m.Status is ProcessMapStatus.DRAFT or ProcessMapStatus.APPROVED) &&
+        (string.IsNullOrWhiteSpace(search) || $"{m.Title} {m.MapNumber} {string.Join(" ", ProcessMapData.Rows(m).Select(r => r.Code + " " + r.Name))}".Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+    protected override Task OnInitializedAsync() => RunAsync(async () => { actor = await Records.AccessAsync(await UserAsync()); if (actor?.Permissions.CanRead == true) await ReloadAsync(); });
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null)
+    {
+        var user = await UserAsync(); maps = await Records.ListAsync(user); staff = await Records.StaffAsync(user);
+        documents = await Records.DocumentsAsync(user); indicators = await Records.IndicatorsAsync(user);
+        if (id.HasValue) selected = await Records.GetAsync(user, id.Value);
+    }
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); showEditor = false; reviewAction = null; mapPassword = reviewPassword = reviewActionPassword = null; actionReason = ""; reviewModel = new(); });
+    private void NewMap() { selected = null; model = new(); rows = new() { new() }; editRowIndex = 0; showEditor = true; changeReason = ""; error = message = null; }
+    private void EditMap() { if (selected is null) return; model = JsonSerializer.Deserialize<ProcessMapRecord>(JsonSerializer.Serialize(selected))!; rows = ProcessMapData.Rows(model); editRowIndex = 0; showEditor = true; changeReason = ""; }
+    private void AddRow() { if (rows.Count >= 100) { error = "Máximo 100 procesos por matriz."; return; } rows.Add(new()); editRowIndex = rows.Count - 1; }
+    private void RemoveRow(int index) { rows.RemoveAt(index); editRowIndex = Math.Max(0, Math.Min(editRowIndex, rows.Count - 1)); }
+    private static void Toggle(List<Guid> list, Guid id, ChangeEventArgs args) { if (args.Value is true) { if (!list.Contains(id)) list.Add(id); } else list.Remove(id); }
+    private Task SaveAsync() => RunAsync(async () => { var id = await Records.SaveDraftAsync(await UserAsync(), model, rows, changeReason); await ReloadAsync(id); showEditor = false; message = "Borrador guardado. Compruebe la matriz antes de aprobarla."; });
+    private Task ApproveAsync() => RunAsync(async () => { if (selected is null) return; try { await Records.ApproveAsync(await UserAsync(), selected.Id, selected.RevisionToken, mapPassword ?? "", actionReason); } finally { mapPassword = null; } await ReloadAsync(selected.Id); message = "Matriz aprobada con referencias y definiciones de indicadores fijadas."; });
+    private Task NewVersionAsync() => RunAsync(async () => { if (selected is null) return; var id = await Records.NewVersionAsync(await UserAsync(), selected.Id, selected.RevisionToken, actionReason); await ReloadAsync(id); EditMap(); message = "Nueva versión en borrador. La anterior no se sustituye hasta aprobar la nueva."; });
+    private Task EndAsync(bool annul) => RunAsync(async () => { if (selected is null) return; try { await Records.EndAsync(await UserAsync(), selected.Id, selected.RevisionToken, annul, actionReason, mapPassword ?? ""); } finally { mapPassword = null; } includeHistory = true; await ReloadAsync(selected.Id); message = "Estado actualizado conservando los datos y revisiones."; });
+    private void ReviewDateChanged() { if (reviewModel.ReviewDate.Year < 9999) reviewModel.NextReviewDate = reviewModel.ReviewDate.AddYears(1); }
+    private void ReviewDecisionChanged() { if (reviewModel.Decision == ProcessReviewDecision.NO_CHANGES) { reviewModel.ActionPlan = null; reviewModel.ActionOwnerStaffId = null; reviewModel.ActionDueDate = null; } }
+    private Task SaveReviewAsync() => RunAsync(async () => { if (selected is null) return; try { await Records.ReviewAsync(await UserAsync(), selected.Id, selected.RevisionToken, reviewModel, reviewPassword ?? ""); } finally { reviewPassword = null; } await ReloadAsync(selected.Id); reviewModel = new(); message = "Revisión registrada sin modificar la definición aprobada de la matriz."; });
+    private void BeginReviewAction(ProcessMapReview review, bool annul) { reviewAction = review; annulReview = annul; reviewActionText = ""; reviewActionPassword = null; }
+    private Task CompleteReviewActionAsync() => RunAsync(async () => { if (reviewAction is null || selected is null) return; try { if (annulReview) await Records.AnnulReviewAsync(await UserAsync(), reviewAction.Id, reviewAction.RevisionToken, reviewActionText, reviewActionPassword ?? ""); else await Records.CompleteActionsAsync(await UserAsync(), reviewAction.Id, reviewAction.RevisionToken, reviewActionText, reviewActionPassword ?? ""); } finally { reviewActionPassword = null; } reviewAction = null; await ReloadAsync(selected.Id); message = "Seguimiento registrado en auditoría."; });
+    private Task ExportAsync(Guid? reviewId) => RunAsync(async () =>
+    {
+        if (selected is null) return; var user = await UserAsync(); var map = await Records.GetAsync(user, selected.Id, export: true);
+        var review = reviewId.HasValue ? map.Reviews.Single(r => r.Id == reviewId.Value) : null;
+        var pdf = review is null ? PdfReports.Matrix(map, "QMSFlowDoc") : PdfReports.Review(map, review, "QMSFlowDoc");
+        var name = review?.ReviewNumber ?? $"{map.MapNumber}_v{map.Version}";
+        await Records.LogExportAsync(user, map.Id, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)), name);
+        await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf), name + ".pdf", "application/pdf");
+    });
+    private Task ExportListAsync() => RunAsync(async () => { var user = await UserAsync(); maps = await Records.ListAsync(user); var filter = $"Búsqueda: {search}; incluir historial: {includeHistory}"; var pdf = PdfReports.List(FilteredMaps.ToList(), "QMSFlowDoc", filter); await Records.LogExportAsync(user, Guid.Empty, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)), filter); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(pdf), $"Mapas_procesos_{DateTime.Today:yyyyMMdd}.pdf", "application/pdf"); });
+    private RenderFragment DocumentOptions(Guid? id) => builder =>
+    {
+        if (id.HasValue && !documents.Any(d => d.Id == id)) { builder.OpenElement(0, "option"); builder.AddAttribute(1, "value", id.Value); builder.AddContent(2, "Versión anterior / no disponible: " + id); builder.CloseElement(); }
+        foreach (var doc in documents) { builder.OpenElement(3, "option"); builder.AddAttribute(4, "value", doc.Id); builder.AddContent(5, doc.Label); builder.CloseElement(); }
+    };
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return; busy = true; error = message = null;
+        try { await operation(); }
+        catch (ControlledRecordValidationException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException) { error = "No tiene permisos para realizar esta operación."; }
+        catch (DbUpdateConcurrencyException) { error = "Otro usuario modificó el expediente. Abra de nuevo la matriz para continuar."; }
+        catch (Exception ex) { var id = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Error en mapa de procesos. Incidencia {IncidentId}", id); error = $"No se pudo completar la operación. Referencia de incidencia: {id}."; }
+        finally { busy = false; }
+    }
+}

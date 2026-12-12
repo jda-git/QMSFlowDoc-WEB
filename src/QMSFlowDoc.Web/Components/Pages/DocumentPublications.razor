@@ -1,0 +1,120 @@
+@page "/documents/publications"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using QMSFlowDoc.Application.Services.Documents
+@using QMSFlowDoc.Domain.Entities
+@using QMSFlowDoc.Web.Services
+@inject DocumentPublicationService Records
+@inject DocumentPublicationPdfService Reports
+@inject DocumentReadingService Readings
+@inject DocumentReviewService Reviews
+@inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
+@inject ILogger<DocumentPublications> Logger
+
+<PageTitle>Publicación documental programada - QMSFlowDoc</PageTitle>
+<section class="p-4"><a href="/documents">Volver al Gestor Documental</a> · <a href="/documents/reviews">Control previo y revisión</a> · <a href="/documents/readings">Lecturas nominales</a>
+<h2 class="mt-3">Preparación y publicación documental programada</h2>
+<p>Un documento inicial no estará vigente hasta la activación final. Para una sucesora se conserva la versión operativa anterior. La fecha prevista no activa automáticamente el PNT: se requiere publicación identificada con condiciones y lecturas comprobadas.</p>
+@if (error != null) { <div class="alert alert-danger" role="alert">@error</div> } @if (message != null) { <div class="alert alert-success" role="status">@message</div> }
+@if (access == null) { <div class="alert alert-warning">Necesita lectura de Documentos y de Publicación documental.</div> }
+else
+{
+<fieldset disabled="@busy" class="border-0 p-0"><div class="d-flex gap-2 mb-3 flex-wrap">@if (access.Create) { <button class="btn btn-primary" @onclick="NewAsync">Preparar sucesora</button><button class="btn btn-outline-primary" @onclick="NewInitialAsync">Preparar publicación inicial</button> }<button class="btn btn-outline-secondary" @onclick="RefreshAsync">Actualizar</button>@if (access.Print) { <button class="btn btn-outline-primary" @onclick="ExportListAsync">PDF listado</button> }</div>
+@if (creating)
+{
+<div class="card p-3 mb-4"><h4>@(initialMode ? "Preparar la primera publicación, sin versión operativa anterior" : "Preparar sin retirar la versión vigente")</h4><label for="pub-base" class="form-label">@(initialMode ? "PDF inicial sin aprobar, ya cargado en el Gestor" : "Versión operativa de base")</label><select id="pub-base" class="form-select mb-3" @bind="baseId"><option value="@Guid.Empty">Seleccione documento</option>@foreach (var s in sources) { <option value="@s.Id">@s.Label</option> }</select>
+@if (!initialMode) {
+<label for="pub-version" class="form-label">Edición de sucesora (mayor.menor, posterior a la actual)</label><input id="pub-version" class="form-control mb-3" @bind="versionLabel" maxlength="50" />
+}
+<label for="pub-reason" class="form-label">Motivo, cambios, alcance e instrucciones</label><textarea id="pub-reason" class="form-control mb-3" maxlength="4000" @bind="instructions"></textarea>
+@if (!initialMode) { <label for="pub-file" class="form-label">Archivo PDF de la sucesora (hasta 30 MB)</label><InputFile id="pub-file" class="form-control mb-3" accept=".pdf" OnChange="e => upload = e.File" /> }
+else { <p>No se duplica el PDF: se utiliza esa versión exacta, con autor de carga e integridad comprobados. Prepare el expediente antes de iniciar su control previo. Un documento que ya fue operativo no se convierte en un alta inicial.</p> }
+<div><button class="btn btn-primary me-2" @onclick="PrepareAsync">Crear preparación</button><button class="btn btn-light" @onclick="() => creating = false">Cancelar formulario</button></div></div>
+}
+<div class="mb-3"><label class="form-label" for="pub-search">Buscar por registro o documento</label><input id="pub-search" class="form-control" @bind="search" @bind:event="oninput" /><label class="mt-2"><input type="checkbox" class="form-check-input me-2" @bind="includeClosed" />Incluir publicadas y canceladas</label></div>
+<div class="table-responsive border rounded mb-4" style="max-height:360px;overflow:auto"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Registro / versión candidata</th><th>Estado / fecha prevista</th><th></th></tr></thead><tbody>@foreach (var p in Filtered) { <tr><td>@p.RecordNumber<br />@p.CandidateSnapshot.Split('\n')[0]</td><td>@DocumentPublicationService.Status(p.Status)<br />@(p.PlannedEffectiveOn?.ToString("dd/MM/yyyy") ?? "No fijada")</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAsync(p.Id)">Ver expediente</button></td></tr> }</tbody></table></div>
+@if (selected is { } item)
+{
+<div class="card p-3"><h4>@item.RecordNumber · @(item.BaseVersionId.HasValue ? "Sucesora" : "Inicial")</h4><p>@DocumentPublicationService.Status(item.Status)</p><h5>@(item.BaseVersionId.HasValue ? "Base que se conserva" : "Sin versión operativa anterior")</h5><p style="white-space:pre-wrap">@item.BaseSnapshot</p><h5>Versión candidata</h5><p style="white-space:pre-wrap">@item.CandidateSnapshot</p><p style="white-space:pre-wrap">@item.Instructions</p><p>Aprobación: @(item.ApprovedByName ?? "Pendiente") · @item.ApprovedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<br />Fecha mínima prevista: @item.PlannedEffectiveOn?.ToString("dd/MM/yyyy")<br />Publicación real: @(item.PublishedByName ?? "Pendiente") · @item.PublishedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p>
+<p style="white-space:pre-wrap">@item.PublicationEvidence</p><a href="@("/documents/reviews?document=" + item.DocumentId)" class="btn btn-outline-primary mb-3">Completar/consultar control previo de la candidata</a>
+@if (DocumentPublicationService.Urgency(item) is { } urgent) { <h5>Urgencia temporal y regularización</h5><p class="text-danger">@DocumentPublicationService.UrgencyStatus(item, DateTime.Today)</p><p>Vigencia hasta @urgent.ValidUntil.ToString("dd/MM/yyyy") (incluido); regularizar antes de finalizar @urgent.RegularizeBy.ToString("dd/MM/yyyy"). Responsable: @urgent.ResponsibleName.</p><p style="white-space:pre-wrap">Motivo/riesgo: @urgent.ReasonAndRisk<br />Alcance: @urgent.Scope<br />Seguridad/competencia: @urgent.SafetyAndCompetence<br />Comunicación esencial: @urgent.EssentialCommunicationEvidence<br />Trámites pendientes: @urgent.PendingFormalities</p> }
+@if (item.Status == DocumentPublicationStatus.PREPARING && access.Approve) { <details class="mb-3"><summary>Autorizar o corregir urgencia antes de aprobar (requiere contraseña inferior)</summary><p>Permite fecha prevista de hoy. No omite control técnico, Calidad, aprobación independiente, lecturas ni condiciones esenciales. Siete días es solo valor de formulario, no plazo institucional aprobado.</p><DocumentUrgencyPlanEditor Model="urgencyForm" Owners="urgencyOwners" /><button class="btn btn-outline-danger mt-3" @onclick="AuthorizeUrgencyAsync">Autorizar plan urgente con mi contraseña</button></details> }
+@if (item.RegularizedAt.HasValue) { <p>Cierre urgente: @item.RegularizedByName · @item.RegularizedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm"). Decisión y evidencia completas en PDF e historial, sin sobrescribir aprobación.</p> }
+@if (item.Status == DocumentPublicationStatus.PUBLISHED && item.UrgencyPlanJson != null && item.RegularizedAt == null && access.Approve) {
+<details class="mb-3"><summary>Regularizar o cerrar por retirada/sustitución</summary>
+<label for="urg-training">Formación formalizada y comunicación: evidencias recuperables</label><textarea id="urg-training" class="form-control mb-2" maxlength="4000" @bind="urgencyClosure.TrainingAndCommunication"></textarea>
+<label for="urg-index">Índice, copias, referencias y eficacia comprobados</label><textarea id="urg-index" class="form-control mb-2" maxlength="4000" @bind="urgencyClosure.IndexCopiesAndEffectiveness"></textarea>
+<label for="urg-conclusion">Conclusión, desviaciones y acciones</label><textarea id="urg-conclusion" class="form-control mb-2" maxlength="4000" @bind="urgencyClosure.Conclusion"></textarea>
+<label class="d-block mb-2"><input type="checkbox" class="form-check-input me-2" @bind="urgencyClosure.EndedByWithdrawalOrReplacement" />Cerrar por retirada/sustitución ya efectuada en QMS, sin rehabilitar la fuente. Obligatorio si venció la vigencia temporal.</label>
+<h6>Evidencia aprobada de cierre (todos los campos obligatorios)</h6><RestrictedEvidenceEditor Model="urgencyClosure.Evidence" Prefix="urg-close" />
+<label for="urg-password">Contraseña del usuario actual</label><input id="urg-password" type="password" class="form-control mb-2" autocomplete="current-password" @bind="password" @bind:event="oninput" /><button class="btn btn-success" @onclick="RegularizeUrgencyAsync">Confirmar cierre con evidencia</button>
+</details> }
+@if (access.Print) { <button class="btn btn-outline-secondary mb-3" @onclick="ExportRecordAsync">PDF del expediente e historial</button> }
+@if (item.OpenSlot != null) { <a class="btn btn-outline-warning mb-3" href="@("/api/document-publications/" + item.Id + "/candidate-view")" target="_blank" rel="noopener">Consultar PDF candidato - NO VIGENTE</a> }
+@if (item.Status == DocumentPublicationStatus.PREPARING && access.Approve)
+{
+<p>Control previo listo: @(readyToken.HasValue ? "Sí" : "No: complete revisiones técnica y Calidad de la candidata"). Aprobar aquí NO la pone en vigor.</p>
+<label for="pub-planned" class="form-label">Fecha mínima prevista de publicación</label><input id="pub-planned" type="date" class="form-control mb-3" @bind="plannedOn" />
+<p>Lectores obligatorios antes de publicar. La selección queda fijada al aprobar. Si no selecciona ninguno, justifíquelo expresamente en las condiciones.</p><div class="border rounded p-2 mb-3" style="max-height:220px;overflow:auto">@foreach (var person in readers) { <label class="d-block"><input type="checkbox" class="form-check-input me-2" checked="@selectedReaders.Contains(person.Id)" @onchange="e => Toggle(person.Id, e.Value is true)" />@person.Label</label> }</div>
+}
+@if (item.Status == DocumentPublicationStatus.APPROVED_PENDING)
+{
+<h5>Alcance nominal fijado</h5>@if (DocumentPublicationService.Readers(item).Count == 0) { <p>No se fijaron lectores; consulte la justificación de aprobación en el historial.</p> }@foreach (var person in DocumentPublicationService.Readers(item)) { <p>@person.Name</p> }<p><a href="/documents/readings">Consultar lecturas y dudas</a>. La activación comprueba las confirmaciones y perfiles en el servidor.</p>
+}
+@if (item.Status is DocumentPublicationStatus.PREPARING or DocumentPublicationStatus.APPROVED_PENDING && access.Approve)
+{
+<label for="pub-notes" class="form-label">Condiciones / evidencia final / motivo de cancelación (sin datos clínicos)</label><textarea id="pub-notes" class="form-control mb-3" maxlength="4000" @bind="notes"></textarea>
+<label for="pub-password" class="form-label">Contraseña del usuario actual</label><input id="pub-password" type="password" autocomplete="current-password" class="form-control mb-3" @bind="password" @bind:event="oninput" />
+@if (item.Status == DocumentPublicationStatus.PREPARING) { <button class="btn btn-success me-2" @onclick="ApproveAsync">Aprobar sin poner en vigor y asignar lecturas previas</button> }
+else { <label class="d-block mb-3"><input type="checkbox" class="form-check-input me-2" @bind="readiness" />He comprobado comunicación, índice, formación/competencia, adaptación segura y retirada de fuentes/copias previas, con evidencias recuperables. No quedan condiciones pendientes de implantación.</label><button class="btn btn-success me-2" @onclick="PublishAsync">Publicar ahora, si fecha y condiciones lo permiten</button> }
+<button class="btn btn-outline-danger" @onclick="CancelAsync">Cancelar preparación con motivo</button>
+}
+<h5 class="mt-4">Historial conservado</h5>@foreach (var action in item.Actions.OrderByDescending(a => a.At)) { <div class="border rounded p-2 mb-2"><strong>@action.Action</strong> · @action.UserName · @action.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")<p class="mb-0" style="white-space:pre-wrap">@DocumentPublicationService.ActionNotes(action)</p></div> }
+</div>
+}
+</fieldset>
+}
+</section>
+@code {
+    [SupplyParameterFromQuery(Name = "document")] public Guid? DocumentId { get; set; }
+    private DocumentPublicationAccess? access;
+    private List<DocumentPublication> records = new();
+    private List<DocumentReviewOption> sources = new();
+    private List<DocumentReaderOption> readers = new();
+    private DocumentPublication? selected;
+    private readonly HashSet<Guid> selectedReaders = new();
+    private IBrowserFile? upload;
+    private Guid baseId;
+    private Guid? readyToken;
+    private DateTime plannedOn = DateTime.Today.AddDays(14);
+    private string versionLabel = "", instructions = "", notes = "", search = "";
+    private string? error, message, password;
+    private bool busy, creating, includeClosed, readiness, initialMode;
+    private DocumentUrgencyPlan urgencyForm = new();
+    private DocumentUrgencyClosure urgencyClosure = new();
+    private List<DocumentReaderOption> urgencyOwners = new();
+    private IEnumerable<DocumentPublication> Filtered => records.Where(p => (!DocumentId.HasValue || p.DocumentId == DocumentId) && (includeClosed || p.OpenSlot != null || p.Status == DocumentPublicationStatus.PUBLISHED && p.UrgencyPlanJson != null && p.RegularizedAt == null) && (search == "" || (p.RecordNumber + " " + p.CandidateSnapshot).Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+    protected override Task OnInitializedAsync() => RunAsync(() => ReloadAsync());
+    private async Task<ClaimsPrincipal> UserAsync() => (await Authentication.GetAuthenticationStateAsync()).User;
+    private async Task ReloadAsync(Guid? id = null) { var u = await UserAsync(); access = await Records.AccessAsync(u); if (access == null) { records.Clear(); selected = null; creating = false; return; } records = await Records.ListAsync(u); selected = id.HasValue ? records.SingleOrDefault(p => p.Id == id) : null; readyToken = selected?.Status == DocumentPublicationStatus.PREPARING && access.Approve ? await Reviews.ReadyTokenAsync(u, selected.CandidateVersionId) : null; if (selected != null && access.Approve) { urgencyOwners = await Records.UrgencyOwnersAsync(u); if ((await Readings.AccessAsync(u))?.Manage == true) readers = await Readings.ReadersAsync(u); else readers.Clear(); } }
+    private Task RefreshAsync() => RunAsync(() => ReloadAsync(selected?.Id));
+    private Task NewAsync() => BeginNewAsync(false);
+    private Task NewInitialAsync() => BeginNewAsync(true);
+    private Task BeginNewAsync(bool initial) => RunAsync(async () => { initialMode = initial; var user = await UserAsync(); sources = (initial ? await Records.InitialSourcesAsync(user) : await Records.SourcesAsync(user)).Where(s => !DocumentId.HasValue || s.DocumentId == DocumentId).ToList(); baseId = Guid.Empty; versionLabel = instructions = ""; upload = null; urgencyForm = new(); urgencyClosure = new(); password = null; notes = ""; selectedReaders.Clear(); plannedOn = DateTime.Today.AddDays(14); creating = true; });
+    private Task PrepareAsync() => RunAsync(async () => { Guid id; if (initialMode) id = await Records.PrepareInitialAsync(await UserAsync(), baseId, instructions); else { if (upload == null) throw new DocumentWorkflowException("Seleccione el PDF de la sucesora."); using var buffer = new MemoryStream(); await using var source = upload.OpenReadStream(30_000_000); await source.CopyToAsync(buffer); id = await Records.PrepareAsync(await UserAsync(), baseId, versionLabel, instructions, buffer.ToArray(), upload.Name); } creating = false; await ReloadAsync(id); message = "Preparación creada, NO VIGENTE. Complete el control previo de la candidata; la base operativa anterior, si existe, se conserva."; });
+    private Task OpenAsync(Guid id) => RunAsync(async () => { await ReloadAsync(id); notes = ""; password = null; readiness = false; selectedReaders.Clear(); urgencyForm = selected == null ? new() : DocumentPublicationService.Urgency(selected) ?? new(); urgencyClosure = new(); plannedOn = selected?.UrgencyPlanJson == null ? DateTime.Today.AddDays(14) : DateTime.Today; if (access?.Approve == true) urgencyOwners = await Records.UrgencyOwnersAsync(await UserAsync()); if (access?.Approve == true && (await Readings.AccessAsync(await UserAsync()))?.Manage == true) readers = await Readings.ReadersAsync(await UserAsync()); else readers.Clear(); });
+    private Task AuthorizeUrgencyAsync() => DecisionAsync(async u => { await Records.AuthorizeUrgencyAsync(u, selected!.Id, selected.RevisionToken, urgencyForm, password ?? ""); plannedOn = DateTime.Today; message = "Plan urgente autorizado y conservado. Todavía NO VIGENTE: complete control, aprobación y lecturas antes de publicar."; });
+    private Task RegularizeUrgencyAsync() => DecisionAsync(async u => { await Records.RegularizeUrgencyAsync(u, selected!.Id, selected.RevisionToken, urgencyClosure, password ?? ""); includeClosed = true; message = "Cierre urgente registrado con evidencia y fecha real, sin borrar decisiones anteriores."; });
+    private void Toggle(Guid id, bool value) { if (value) selectedReaders.Add(id); else selectedReaders.Remove(id); }
+    private Task ApproveAsync() => DecisionAsync(async u => { if (!readyToken.HasValue) throw new DocumentWorkflowException("Complete y consulte el control previo conforme de la candidata."); await Records.ApproveAsync(u, selected!.Id, selected.RevisionToken, readyToken.Value, plannedOn, selectedReaders.ToList(), notes, password ?? ""); message = "Versión aprobada pero NO VIGENTE. Lecturas previas asignadas; no se ha activado ningún PNT."; });
+    private Task PublishAsync() => DecisionAsync(async u => { await Records.PublishAsync(u, selected!.Id, selected.RevisionToken, notes, password ?? "", readiness); includeClosed = true; message = "Versión publicada con fecha real; la base anterior, si existía, queda en el historial. Complete las actuaciones físicas externas."; });
+    private Task CancelAsync() => DecisionAsync(async u => { await Records.CancelAsync(u, selected!.Id, selected.RevisionToken, notes, password ?? ""); includeClosed = true; message = "Preparación cancelada sin publicación. Aprobaciones y lecturas ya confirmadas se conservan."; });
+    private Task DecisionAsync(Func<ClaimsPrincipal,Task> action) => RunAsync(async () => { if (selected == null) return; var id = selected.Id; try { await action(await UserAsync()); } finally { password = null; readiness = false; await ReloadAsync(id); } });
+    private Task ExportRecordAsync() => RunAsync(async () => { if (selected == null) return; var u = await UserAsync(); var p = await Records.GetAsync(u, selected.Id, true); var pdf = Reports.Record(p, await Readings.LaboratoryAsync()); await DownloadAsync(u, p.Id, p.RecordNumber, pdf); });
+    private Task ExportListAsync() => RunAsync(async () => { var u = await UserAsync(); await ReloadAsync(selected?.Id); if (access?.Print != true) throw new UnauthorizedAccessException(); var pdf = Reports.List(Filtered.ToList(), await Readings.LaboratoryAsync(), $"Documento: {DocumentId}; búsqueda: {search}; finalizadas: {includeClosed}"); await DownloadAsync(u, null, "Publicaciones_documentales", pdf); });
+    private async Task DownloadAsync(ClaimsPrincipal u, Guid? id, string filename, byte[] bytes) { await Records.LogExportAsync(u, id, bytes); await JS.InvokeVoidAsync("downloadBase64File", Convert.ToBase64String(bytes), filename + ".pdf", "application/pdf"); }
+    private async Task RunAsync(Func<Task> action) { if (busy) return; busy = true; error = message = null; try { await action(); } catch (DocumentWorkflowException ex) { error = ex.Message; } catch (UnauthorizedAccessException) { error = "No dispone del permiso actual para esta operación."; } catch (DbUpdateConcurrencyException) { error = "El expediente ha cambiado. Actualice y vuelva a decidir."; } catch (Exception ex) { var incident = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(); Logger.LogError(ex, "Error de publicación documental. Incidencia {Incident}", incident); error = "No se pudo completar la operación. Incidencia: " + incident; } finally { busy = false; } }
+}
